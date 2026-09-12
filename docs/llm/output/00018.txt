@@ -1,32 +1,32 @@
-kushal@fedora:~/src/rust/myinkbird$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
+kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
 
-real	0m7.243s
-user	0m11.160s
-sys	0m1.002s
+real	0m6.598s
+user	0m10.780s
+sys	0m0.916s
 
-real	0m2.436s
-user	0m1.280s
-sys	0m1.325s
+real	0m2.433s
+user	0m1.275s
+sys	0m1.324s
 Restore complete (0.4s)
-  GeminiClient net10.0 succeeded (2.5s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
-  GeminiMockApi net10.0 succeeded (2.6s) → GeminiMockApi/bin/Debug/net10.0/GeminiMockApi.dll
-  GeminiClientConsole net10.0 succeeded (0.4s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
+  GeminiClient net10.0 succeeded (0.4s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
+  GeminiMockApi net10.0 succeeded (0.5s) → GeminiMockApi/bin/Debug/net10.0/GeminiMockApi.dll
+  GeminiClientConsole net10.0 succeeded (0.3s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
 
-Build succeeded in 3.5s
+Build succeeded in 1.3s
 
-real	0m3.655s
-user	0m1.483s
-sys	0m0.294s
+real	0m1.483s
+user	0m1.144s
+sys	0m0.250s
 Restore complete (0.5s)
 
 Build succeeded in 0.6s
 
-real	0m0.782s
-user	0m0.839s
-sys	0m0.161s
+real	0m0.785s
+user	0m0.855s
+sys	0m0.164s
 Restore complete (0.5s)
 
-Build succeeded in 0.6s
+Build succeeded in 0.5s
 Project 'GeminiClient' has the following package references
    [net10.0]: 
    Top-level Package                                      Requested     Resolved
@@ -50,12 +50,12 @@ Project 'GeminiMockApi' has the following package references
 
 (A) : Auto-referenced package.
 
-real	0m1.535s
-user	0m1.432s
-sys	0m0.322s
-Restore complete (0.4s)
+real	0m1.416s
+user	0m1.395s
+sys	0m0.301s
+Restore complete (0.5s)
 
-Build succeeded in 0.5s
+Build succeeded in 0.6s
 
 The following sources were used:
    https://api.nuget.org/v3/index.json
@@ -81,9 +81,9 @@ Project `GeminiMockApi` has the following updates to its packages
    > Microsoft.AspNetCore.OpenApi      10.0.10     10.0.10    10.0.12
 
 
-real	0m2.395s
-user	0m1.995s
-sys	0m0.369s
+real	0m1.688s
+user	0m1.662s
+sys	0m0.301s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
 
 
