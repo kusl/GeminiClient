@@ -7,7 +7,7 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-09-12T17:53:16-04:00
+  Generated at   : 2026-09-12T17:54:54-04:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
@@ -17,10 +17,10 @@ REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : 1da0f4819d0714961281171eddc1e7cfe30e1433
-  Commit (short) : 1da0f48
-  Commit date    : 2026-09-12 17:52:59 -0400
-  Commit message : run scripts
+  Commit (full)  : e9eb8ca6c73e8f6261cc99bd881c0a61839578c3
+  Commit (short) : e9eb8ca
+  Commit date    : 2026-09-12 17:54:39 -0400
+  Commit message : update openapi package
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 68
   Excluded path  : docs/llm/
@@ -28,7 +28,6 @@ REPOSITORY METADATA
 
 GIT WORKING TREE STATUS (first 20 lines)
 ═════════════════════════════════════════════════════════════════════════════════
- M Directory.Packages.props
  M docs/llm/output/zzz.txt
 
 ################################################################################
@@ -1651,14 +1650,14 @@ launchSettings.json
   Relative path:         Directory.Packages.props
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/Directory.Packages.props
   Size:                  2.2 KiB (2285 bytes)
-  Last modified:         2026-09-12 17:53:03.046697219 -0400
+  Last modified:         2026-09-12 17:54:17.296907385 -0400
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 20586364
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               ed5a6c217b124e434fc5d4daf6978eee254716286098fe650dd6c218848025ae
-  Last git commit:       6237b72 2026-08-09 20:39:23 -0400 update nuget packages
+  SHA-256:               7a1e49e8ee81d1713ecb9b497631b99318643368fc7078e7cba17baed419a571
+  Last git commit:       e9eb8ca 2026-09-12 17:54:39 -0400 update openapi package
 
 --- CONTENT ---
 <Project>
@@ -1681,7 +1680,7 @@ launchSettings.json
     <PackageVersion Include="Microsoft.Extensions.Options" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="$(MicrosoftExtensionsVersion)" />
-    <PackageVersion Include="Microsoft.OpenApi" Version="2.10.0" />
+    <PackageVersion Include="Microsoft.OpenApi" Version="3.10.2" />
 
     <!-- Test dependencies (added in 0.0.8). Versions may need adjusting for the exact net10 SDK
          you build with; bump here in one place if `dotnet restore` complains. -->
@@ -8759,7 +8758,7 @@ echo "Run 'dotnet run --project GeminiClientConsole' to test it."
   Files dumped   : 68
   Total size     : 246.2 KiB (252139 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-09-12T17:53:18-04:00
+  Completed at   : 2026-09-12T17:54:56-04:00
 ################################################################################
 # END OF DUMP
 ################################################################################
