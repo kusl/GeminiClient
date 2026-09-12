@@ -7,20 +7,20 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-08-09T20:39:39-04:00
+  Generated at   : 2026-09-12T17:51:28-04:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
-  OS             : Linux 7.1.7-200.fc44.x86_64 x86_64
+  OS             : Linux 7.2.4-200.fc44.x86_64 x86_64
 
 REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : 6237b729d82809a0278c9452e285fbe09ee58be1
-  Commit (short) : 6237b72
-  Commit date    : 2026-08-09 20:39:23 -0400
-  Commit message : update nuget packages
+  Commit (full)  : 35bb399fe388c0e1ed5a22d4887f7d781a039814
+  Commit (short) : 35bb399
+  Commit date    : 2026-08-09 20:46:56 -0400
+  Commit message : show size of logs
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 68
   Excluded path  : docs/llm/
@@ -8758,7 +8758,7 @@ echo "Run 'dotnet run --project GeminiClientConsole' to test it."
   Files dumped   : 68
   Total size     : 246.2 KiB (252139 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-08-09T20:39:41-04:00
+  Completed at   : 2026-09-12T17:51:31-04:00
 ################################################################################
 # END OF DUMP
 ################################################################################
