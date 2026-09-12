@@ -7,7 +7,7 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-09-12T17:52:27-04:00
+  Generated at   : 2026-09-12T17:53:16-04:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
@@ -17,9 +17,9 @@ REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : 4f7840778192d3c44a31578c6fe9c1b37574a896
-  Commit (short) : 4f78407
-  Commit date    : 2026-09-12 17:52:12 -0400
+  Commit (full)  : 1da0f4819d0714961281171eddc1e7cfe30e1433
+  Commit (short) : 1da0f48
+  Commit date    : 2026-09-12 17:52:59 -0400
   Commit message : run scripts
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 68
@@ -28,6 +28,7 @@ REPOSITORY METADATA
 
 GIT WORKING TREE STATUS (first 20 lines)
 ═════════════════════════════════════════════════════════════════════════════════
+ M Directory.Packages.props
  M docs/llm/output/zzz.txt
 
 ################################################################################
@@ -1650,13 +1651,13 @@ launchSettings.json
   Relative path:         Directory.Packages.props
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/Directory.Packages.props
   Size:                  2.2 KiB (2285 bytes)
-  Last modified:         2026-08-09 20:38:50.755393888 -0400
+  Last modified:         2026-09-12 17:53:03.046697219 -0400
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 20586364
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               6252b63e5b176667347d56043039a627b0ab06ca16bd68a2fe5fa1a27b7956cb
+  SHA-256:               ed5a6c217b124e434fc5d4daf6978eee254716286098fe650dd6c218848025ae
   Last git commit:       6237b72 2026-08-09 20:39:23 -0400 update nuget packages
 
 --- CONTENT ---
@@ -1664,7 +1665,7 @@ launchSettings.json
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <MicrosoftExtensionsVersion>10.0.10</MicrosoftExtensionsVersion>
+    <MicrosoftExtensionsVersion>10.0.12</MicrosoftExtensionsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(MicrosoftExtensionsVersion)" />
@@ -8758,7 +8759,7 @@ echo "Run 'dotnet run --project GeminiClientConsole' to test it."
   Files dumped   : 68
   Total size     : 246.2 KiB (252139 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-09-12T17:52:29-04:00
+  Completed at   : 2026-09-12T17:53:18-04:00
 ################################################################################
 # END OF DUMP
 ################################################################################

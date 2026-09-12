@@ -1,90 +1,89 @@
 kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
+Unhandled exception: System.Exception: Restore operation failed.
+   at Microsoft.CodeAnalysis.Tools.CodeFormatter.OpenMSBuildWorkspaceAsync(String solutionOrProjectPath, WorkspaceType workspaceType, Boolean noRestore, Boolean requiresSemantics, String binaryLogPath, Boolean logWorkspaceWarnings, ILogger logger, CancellationToken cancellationToken)
+   at Microsoft.CodeAnalysis.Tools.CodeFormatter.FormatWorkspaceAsync(FormatOptions formatOptions, ILogger logger, CancellationToken cancellationToken, String binaryLogPath)
+   at Microsoft.CodeAnalysis.Tools.FormatCommandCommon.FormatAsync(FormatOptions formatOptions, ILogger`1 logger, CancellationToken cancellationToken)
+   at Microsoft.CodeAnalysis.Tools.Commands.RootFormatCommand.FormatCommandDefaultHandler.InvokeAsync(ParseResult parseResult, CancellationToken cancellationToken)
+   at System.CommandLine.Invocation.InvocationPipeline.InvokeAsync(ParseResult parseResult, CancellationToken cancellationToken)
 
-real	0m6.598s
-user	0m10.780s
-sys	0m0.916s
+real	0m2.336s
+user	0m1.519s
+sys	0m0.357s
 
-real	0m2.433s
-user	0m1.275s
-sys	0m1.324s
-Restore complete (0.4s)
-  GeminiClient net10.0 succeeded (0.4s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
-  GeminiMockApi net10.0 succeeded (0.5s) → GeminiMockApi/bin/Debug/net10.0/GeminiMockApi.dll
-  GeminiClientConsole net10.0 succeeded (0.3s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
+real	0m2.390s
+user	0m1.257s
+sys	0m1.306s
+    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : error NU1109: 
+      Detected package downgrade: Microsoft.OpenApi from 2.12.0 to centrally defined 2.10.0. Update the centrally managed package version to a higher version. 
+       GeminiMockApi -> Microsoft.AspNetCore.OpenApi 10.0.12 -> Microsoft.OpenApi (>= 2.12.0 && < 3.0.0) 
+       GeminiMockApi -> Microsoft.OpenApi (>= 2.10.0)
 
-Build succeeded in 1.3s
+Restore failed with 1 error(s) in 0.7s
 
-real	0m1.483s
-user	0m1.144s
-sys	0m0.250s
-Restore complete (0.5s)
+real	0m0.880s
+user	0m0.947s
+sys	0m0.174s
+    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : error NU1109: 
+      Detected package downgrade: Microsoft.OpenApi from 2.12.0 to centrally defined 2.10.0. Update the centrally managed package version to a higher version. 
+       GeminiMockApi -> Microsoft.AspNetCore.OpenApi 10.0.12 -> Microsoft.OpenApi (>= 2.12.0 && < 3.0.0) 
+       GeminiMockApi -> Microsoft.OpenApi (>= 2.10.0)
 
-Build succeeded in 0.6s
+Restore failed with 1 error(s) in 0.7s
 
-real	0m0.785s
-user	0m0.855s
-sys	0m0.164s
-Restore complete (0.5s)
+real	0m0.880s
+user	0m0.926s
+sys	0m0.190s
+    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : error NU1109: 
+      Detected package downgrade: Microsoft.OpenApi from 2.12.0 to centrally defined 2.10.0. Update the centrally managed package version to a higher version. 
+       GeminiMockApi -> Microsoft.AspNetCore.OpenApi 10.0.12 -> Microsoft.OpenApi (>= 2.12.0 && < 3.0.0) 
+       GeminiMockApi -> Microsoft.OpenApi (>= 2.10.0)
 
-Build succeeded in 0.5s
-Project 'GeminiClient' has the following package references
-   [net10.0]: 
-   Top-level Package                                      Requested     Resolved
-   > Microsoft.Extensions.Caching.Memory                  10.0.10       10.0.10 
-   > Microsoft.Extensions.Http                            10.0.10       10.0.10 
-   > Microsoft.Extensions.Logging.Configuration           10.0.10       10.0.10 
-   > Microsoft.Extensions.Options.DataAnnotations         10.0.10       10.0.10 
-   > Microsoft.NET.ILLink.Tasks                     (A)   [10.0.11, )   10.0.11 
+Restore failed with 1 error(s) in 0.7s
 
-Project 'GeminiClientConsole' has the following package references
-   [net10.0]: 
-   Top-level Package                                     Requested   Resolved
-   > Microsoft.Extensions.Configuration                  10.0.10     10.0.10 
-   > Microsoft.Extensions.Configuration.UserSecrets      10.0.10     10.0.10 
-   > Microsoft.Extensions.Hosting                        10.0.10     10.0.10 
+real	0m0.865s
+user	0m0.912s
+sys	0m0.157s
+    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : error NU1109: 
+      Detected package downgrade: Microsoft.OpenApi from 2.12.0 to centrally defined 2.10.0. Update the centrally managed package version to a higher version. 
+       GeminiMockApi -> Microsoft.AspNetCore.OpenApi 10.0.12 -> Microsoft.OpenApi (>= 2.12.0 && < 3.0.0) 
+       GeminiMockApi -> Microsoft.OpenApi (>= 2.10.0)
 
-Project 'GeminiMockApi' has the following package references
-   [net10.0]: 
-   Top-level Package                   Requested   Resolved
-   > Microsoft.AspNetCore.OpenApi      10.0.10     10.0.10 
+Restore failed with 1 error(s) in 0.7s
 
-(A) : Auto-referenced package.
-
-real	0m1.416s
-user	0m1.395s
-sys	0m0.301s
-Restore complete (0.5s)
-
-Build succeeded in 0.6s
-
-The following sources were used:
-   https://api.nuget.org/v3/index.json
-
-Project `GeminiClient` has the following updates to its packages
-   [net10.0]: 
-   Top-level Package                                   Requested   Resolved   Latest 
-   > Microsoft.Extensions.Caching.Memory               10.0.10     10.0.10    10.0.12
-   > Microsoft.Extensions.Http                         10.0.10     10.0.10    10.0.12
-   > Microsoft.Extensions.Logging.Configuration        10.0.10     10.0.10    10.0.12
-   > Microsoft.Extensions.Options.DataAnnotations      10.0.10     10.0.10    10.0.12
-
-Project `GeminiClientConsole` has the following updates to its packages
-   [net10.0]: 
-   Top-level Package                                     Requested   Resolved   Latest 
-   > Microsoft.Extensions.Configuration                  10.0.10     10.0.10    10.0.12
-   > Microsoft.Extensions.Configuration.UserSecrets      10.0.10     10.0.10    10.0.12
-   > Microsoft.Extensions.Hosting                        10.0.10     10.0.10    10.0.12
-
-Project `GeminiMockApi` has the following updates to its packages
-   [net10.0]: 
-   Top-level Package                   Requested   Resolved   Latest 
-   > Microsoft.AspNetCore.OpenApi      10.0.10     10.0.10    10.0.12
-
-
-real	0m1.688s
-user	0m1.662s
-sys	0m0.301s
+real	0m0.878s
+user	0m0.915s
+sys	0m0.153s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
