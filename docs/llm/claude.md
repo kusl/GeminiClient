@@ -3527,3 +3527,101 @@ Claude is AI and can make mistakes. Please double-check responses.
 00
 93
 100
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+23
+39
+
+I think this app needs a full on rewrite 
+use slnx 
+use the latest versions of nuget packages 
+xunit v4 
+microsoft api 3.10.2 
+etc 
+everything should be latest 
+and all tests should be comprehensive 
+no regressions, no mistakes 
+do not be verbose
+do not add code comments 
+please continue 
+and the structured tar gz was a good idea 
+It removes the guess work of which file goes where 
+if I can paste the whole folder together in one go 
+please do that if possible 
+remember to tell me which files if any I would need to delete
+please avoid giving me bespoke scripts to manipulate text in code / documentation 
+remember to give full files for all files that need to change 
+I will likely miss those bespoke scripts 
+also please remember to update all documentation as necessary
+remember to not be verbose 
+don't add comments in the code 
+we have to watch how verbose we are so the project fits in claude 
