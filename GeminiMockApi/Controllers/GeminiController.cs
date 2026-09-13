@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using GeminiMockApi.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -6,34 +7,38 @@ namespace GeminiMockApi.Controllers;
 
 [ApiController]
 [Route("v1beta/models")]
-public class GeminiController : ControllerBase
+public sealed class GeminiController(ILogger<GeminiController> logger) : ControllerBase
 {
-    private readonly ILogger<GeminiController> _logger;
-    private static readonly Random _rng = new();
+    public const string SimulatePrefix = "simulate:";
 
-    // The client uses SourceGen (GeminiJsonContext) which expects camelCase.
-    private static readonly JsonSerializerOptions _jsonOptions = new()
+    private static readonly JsonSerializerOptions s_json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    public GeminiController(ILogger<GeminiController> logger)
-    {
-        _logger = logger;
-    }
+    private static readonly string[] s_words =
+    [
+        "lorem", "ipsum", "dolor", "sit", "amet", "consectetur",
+        "performance", "testing", "stream", "dotnet", "async", "task"
+    ];
 
     [HttpGet]
     public IActionResult GetModels()
     {
-        var response = new ModelListResponse(new List<GeminiModel>
-        {
+        ModelListResponse response = new(
+        [
             new GeminiModel(
-                name: "models/gemini-mock-turbo",
-                displayName: "Gemini Mock Turbo (Local)",
-                description: "Local simulation. Prompts: '100,20,50' (chunks,delay,words); 'simulate:429|quota|503|500|400|block'",
-                supportedGenerationMethods: new[] { "generateContent" }
-            )
-        });
+                "models/gemini-mock-turbo",
+                "Gemini Mock Turbo (Local)",
+                "Local simulation. Prompts: '100,20,50' (chunks,delayMs,words); 'simulate:429|quota|503|500|400|404|block'",
+                ["generateContent"]),
+            new GeminiModel(
+                "models/gemini-mock-pro",
+                "Gemini Mock Pro (Local)",
+                "Second local model, used to exercise the model picker.",
+                ["generateContent"])
+        ]);
+
         return Ok(response);
     }
 
@@ -42,21 +47,19 @@ public class GeminiController : ControllerBase
     {
         string prompt = ExtractPrompt(request);
 
-        if (TryBuildErrorResult(prompt, out IActionResult? error, out string? blockedJson))
+        if (TryBuildSimulation(prompt, out int? statusCode, out string? payload))
         {
-            if (blockedJson is not null)
+            return new ContentResult
             {
-                // A 200 response whose prompt was blocked (no candidates).
-                return Content(blockedJson, "application/json");
-            }
-            return error!;
+                Content = payload,
+                ContentType = "application/json",
+                StatusCode = statusCode ?? StatusCodes.Status200OK
+            };
         }
 
-        var text = GenerateLoremIpsum(50);
-        var response = new GeminiResponse(new List<Candidate>
-        {
-            new Candidate(new Content(new List<Part> { new Part(text) }))
-        });
+        logger.LogInformation("generateContent for {Model}", model);
+
+        GeminiResponse response = new([new Candidate(new Content([new Part(Lorem(50))]))]);
         return Ok(response);
     }
 
@@ -65,110 +68,93 @@ public class GeminiController : ControllerBase
     {
         string prompt = ExtractPrompt(request);
 
-        // Error simulations must be returned BEFORE switching to the SSE content type.
-        if (TryBuildErrorResult(prompt, out IActionResult? error, out string? blockedJson))
+        if (TryBuildSimulation(prompt, out int? statusCode, out string? payload))
         {
-            if (blockedJson is not null)
-            {
-                Response.StatusCode = StatusCodes.Status200OK;
-                Response.ContentType = "application/json";
-                await Response.WriteAsync(blockedJson);
-                return;
-            }
-
-            if (error is ObjectResult objectResult)
-            {
-                Response.StatusCode = objectResult.StatusCode ?? 500;
-                Response.ContentType = "application/json";
-                await Response.WriteAsync((string)objectResult.Value!);
-            }
+            Response.StatusCode = statusCode ?? StatusCodes.Status200OK;
+            Response.ContentType = "application/json";
+            await Response.WriteAsync(payload!);
             return;
         }
 
-        var (chunks, delay, size) = ParseStressParams(prompt);
-        _logger.LogInformation("START: {Model} | Chunks: {Chunks}, Delay: {Delay}ms, Size: {Size}", model, chunks, delay, size);
+        (int chunks, int delay, int words) = ParseStressParameters(prompt);
+        logger.LogInformation(
+            "streamGenerateContent for {Model}: {Chunks} chunk(s), {Delay}ms delay, {Words} word(s)",
+            model, chunks, delay, words);
 
         Response.ContentType = "text/event-stream";
-        Response.Headers.Append("Cache-Control", "no-cache");
-        Response.Headers.Append("Connection", "keep-alive");
+        Response.Headers.CacheControl = "no-cache";
 
-        await using (var writer = new StreamWriter(Response.Body))
+        await using StreamWriter writer = new(Response.Body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true);
+
+        for (int i = 0; i < chunks; i++)
         {
-            for (int i = 0; i < chunks; i++)
+            if (HttpContext.RequestAborted.IsCancellationRequested)
             {
-                if (HttpContext.RequestAborted.IsCancellationRequested)
-                {
-                    break;
-                }
-
-                if (delay > 0)
-                {
-                    await Task.Delay(delay);
-                }
-
-                var chunkText = $"[{i + 1}/{chunks}] " + GenerateLoremIpsum(size);
-                var payload = new GeminiResponse(new List<Candidate>
-                {
-                    new Candidate(new Content(new List<Part> { new Part(chunkText) }))
-                });
-
-                string json = JsonSerializer.Serialize(payload, _jsonOptions);
-                await writer.WriteAsync($"data: {json}\n\n");
-                await writer.FlushAsync();
+                break;
             }
+
+            if (delay > 0)
+            {
+                await Task.Delay(delay, HttpContext.RequestAborted);
+            }
+
+            string text = $"[{i + 1}/{chunks}] {Lorem(words)}";
+            GeminiResponse payloadChunk = new([new Candidate(new Content([new Part(text)]))]);
+
+            await writer.WriteAsync($"data: {JsonSerializer.Serialize(payloadChunk, s_json)}\n\n");
+            await writer.FlushAsync(HttpContext.RequestAborted);
         }
 
-        _logger.LogInformation("FINISHED");
+        await writer.WriteAsync("data: [DONE]\n\n");
+        await writer.FlushAsync(HttpContext.RequestAborted);
     }
 
-    private static string ExtractPrompt(GeminiRequest request) =>
-        request.contents?.LastOrDefault()?.parts?.FirstOrDefault()?.text ?? string.Empty;
+    private static string ExtractPrompt(GeminiRequest? request) =>
+        request?.contents?.LastOrDefault()?.parts?.FirstOrDefault()?.text ?? string.Empty;
 
-    /// <summary>
-    /// Recognises "simulate:*" prompts and produces the matching Google-style error envelope so the
-    /// client's error handling and retry logic can be exercised without hitting the real API.
-    /// Returns true when the prompt is a simulation. <paramref name="blockedJson"/> is set for the
-    /// content-blocked case (a 200 with no candidates).
-    /// </summary>
-    private bool TryBuildErrorResult(string prompt, out IActionResult? error, out string? blockedJson)
+    private bool TryBuildSimulation(string prompt, out int? statusCode, out string? payload)
     {
-        error = null;
-        blockedJson = null;
+        statusCode = null;
+        payload = null;
 
         string trimmed = prompt.Trim().ToLowerInvariant();
-        if (!trimmed.StartsWith("simulate:"))
+        if (!trimmed.StartsWith(SimulatePrefix, StringComparison.Ordinal))
         {
             return false;
         }
 
-        string which = trimmed["simulate:".Length..].Trim();
-        _logger.LogInformation("Simulating error scenario: {Scenario}", which);
+        string scenario = trimmed[SimulatePrefix.Length..].Trim();
+        logger.LogInformation("Simulating scenario: {Scenario}", scenario);
 
-        switch (which)
+        switch (scenario)
         {
             case "429":
-                error = new ObjectResult(RateLimitEnvelope(quotaZero: false)) { StatusCode = 429 };
+                statusCode = 429;
+                payload = RateLimitEnvelope(quotaZero: false);
                 return true;
             case "quota":
-                error = new ObjectResult(RateLimitEnvelope(quotaZero: true)) { StatusCode = 429 };
+                statusCode = 429;
+                payload = RateLimitEnvelope(quotaZero: true);
                 return true;
             case "503":
-                error = new ObjectResult(SimpleEnvelope(503, "UNAVAILABLE",
-                    "The model is overloaded. Please try again later."))
-                { StatusCode = 503 };
+                statusCode = 503;
+                payload = SimpleEnvelope(503, "UNAVAILABLE", "The model is overloaded. Please try again later.");
                 return true;
             case "500":
-                error = new ObjectResult(SimpleEnvelope(500, "INTERNAL",
-                    "An internal error occurred."))
-                { StatusCode = 500 };
+                statusCode = 500;
+                payload = SimpleEnvelope(500, "INTERNAL", "An internal error occurred.");
                 return true;
             case "400":
-                error = new ObjectResult(SimpleEnvelope(400, "INVALID_ARGUMENT",
-                    "Request contains an invalid argument."))
-                { StatusCode = 400 };
+                statusCode = 400;
+                payload = SimpleEnvelope(400, "INVALID_ARGUMENT", "Request contains an invalid argument.");
+                return true;
+            case "404":
+                statusCode = 404;
+                payload = SimpleEnvelope(404, "NOT_FOUND", "Model not found.");
                 return true;
             case "block":
-                blockedJson = BlockedResponseJson();
+                statusCode = 200;
+                payload = BlockedEnvelope();
                 return true;
             default:
                 return false;
@@ -181,7 +167,6 @@ public class GeminiController : ControllerBase
             ? "You exceeded your current quota. limit: 0. Please check your plan and billing details."
             : "Resource has been exhausted (e.g. check quota). Please retry in 42.4s.";
 
-        // google.rpc.RetryInfo carries the server-suggested delay.
         var envelope = new
         {
             error = new
@@ -199,16 +184,14 @@ public class GeminiController : ControllerBase
                 }
             }
         };
-        return JsonSerializer.Serialize(envelope, _jsonOptions);
+
+        return JsonSerializer.Serialize(envelope, s_json);
     }
 
-    private static string SimpleEnvelope(int code, string status, string message)
-    {
-        var envelope = new { error = new { code, message, status } };
-        return JsonSerializer.Serialize(envelope, _jsonOptions);
-    }
+    private static string SimpleEnvelope(int code, string status, string message) =>
+        JsonSerializer.Serialize(new { error = new { code, message, status } }, s_json);
 
-    private static string BlockedResponseJson()
+    private static string BlockedEnvelope()
     {
         var payload = new
         {
@@ -221,34 +204,28 @@ public class GeminiController : ControllerBase
                 }
             }
         };
-        return JsonSerializer.Serialize(payload, _jsonOptions);
+
+        return JsonSerializer.Serialize(payload, s_json);
     }
 
-    private (int chunks, int delay, int size) ParseStressParams(string input)
+    private static (int Chunks, int Delay, int Words) ParseStressParameters(string input)
     {
         if (!string.IsNullOrWhiteSpace(input))
         {
-            var parts = input.Trim().Split(',');
-            if (parts.Length == 3 &&
-                int.TryParse(parts[0], out int c) &&
-                int.TryParse(parts[1], out int d) &&
-                int.TryParse(parts[2], out int s))
+            string[] parts = input.Trim().Split(',');
+
+            if (parts.Length == 3
+                && int.TryParse(parts[0], out int chunks)
+                && int.TryParse(parts[1], out int delay)
+                && int.TryParse(parts[2], out int words))
             {
-                // Clamp: very small delays can saturate the network buffer and cause 502s.
-                return (c, Math.Max(d, 10), s);
+                return (Math.Clamp(chunks, 1, 5_000), Math.Clamp(delay, 10, 10_000), Math.Clamp(words, 1, 1_000));
             }
         }
 
-        return (
-            chunks: _rng.Next(50, 601),
-            delay: _rng.Next(10, 501),
-            size: _rng.Next(10, 101)
-        );
+        return (Random.Shared.Next(50, 601), Random.Shared.Next(10, 501), Random.Shared.Next(10, 101));
     }
 
-    private static string GenerateLoremIpsum(int wordCount)
-    {
-        var words = new[] { "lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "performance", "testing", "stream", "dotnet", "async", "task" };
-        return string.Join(" ", Enumerable.Range(0, wordCount).Select(_ => words[_rng.Next(words.Length)]));
-    }
+    private static string Lorem(int wordCount) =>
+        string.Join(" ", Enumerable.Range(0, Math.Max(1, wordCount)).Select(_ => s_words[Random.Shared.Next(s_words.Length)]));
 }

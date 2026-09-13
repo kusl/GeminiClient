@@ -1,7 +1,6 @@
-﻿// GeminiClient/Models/ModelSelectionCriteria.cs
 namespace GeminiClient.Models;
 
-public class ModelSelectionCriteria
+public sealed class ModelSelectionCriteria
 {
     public ModelPreference Preference { get; set; } = ModelPreference.Fastest;
     public ModelCapability? RequiredCapability { get; set; }
@@ -19,17 +18,18 @@ public class ModelSelectionCriteria
     public static ModelSelectionCriteria HighCapacity => new()
     {
         Preference = ModelPreference.MostCapable,
-        MinInputTokens = 100000,
-        MinOutputTokens = 8000,
+        RequiredCapability = ModelCapability.TextGeneration,
+        MinInputTokens = 100_000,
+        MinOutputTokens = 8_000,
         PreferStable = true
     };
 }
 
 public enum ModelPreference
 {
-    Fastest,        // Prefer flash models
-    MostCapable,    // Prefer pro/ultra models
-    Balanced        // Balance between speed and capability
+    Fastest,
+    MostCapable,
+    Balanced
 }
 
 public enum ModelCapability

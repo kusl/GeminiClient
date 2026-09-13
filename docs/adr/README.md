@@ -23,3 +23,6 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather 
 | [0009](0009-environment-context-grounding.md) | Environment-context grounding of the model | Accepted |
 | [0010](0010-model-ranking-and-session-telemetry.md) | Model ranking and session telemetry | Accepted |
 | [0011](0011-cross-platform-data-locations-no-root.md) | Cross-platform data locations, no root required | Accepted |
+| [0012](0012-solution-in-slnx-format.md) | Solution in the XML (`.slnx`) format | Accepted |
+| [0013](0013-xunit-v3-on-microsoft-testing-platform.md) | xUnit v3 on the Microsoft Testing Platform | Accepted |
+| [0014](0014-pure-seams-for-testability.md) | Pure seams for the logic worth testing | Accepted |

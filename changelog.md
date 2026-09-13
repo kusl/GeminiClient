@@ -3,7 +3,69 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to follow
 semantic versioning. The base version lives solely in `Directory.Build.props`; CI appends the
-run number (e.g. `0.0.8` → `0.0.8.<run>`).
+run number (e.g. `0.1.0` → `0.1.0.<run>`).
+
+## [0.1.0] - 2026-09-12
+
+A full rewrite of every source file. The behaviour users see is largely the same; what changed is
+the shape underneath it — decision logic pulled out of I/O classes into pure, tested seams, one
+implementation of everything that used to exist twice, and a test suite that actually runs.
+
+### Added
+- `GeminiRetryPolicy`: the backoff schedule (server-suggested delay, exponential growth, jitter,
+  ceiling) as a pure function, with `RetryBaseDelayMilliseconds` and `MaxRetryDelayMilliseconds` as
+  configuration so the timing is tunable and testable.
+- `SseEventReader`: Server-Sent Event line parsing separated from HTTP.
+- `AppPaths`: per-platform data, config and log locations computed from an explicit
+  `PathEnvironment` value, with a `Current()` factory that reads the real environment.
+- `Formatting`: one invariant-culture implementation of elapsed time, duration, bytes, UTC offset,
+  word count, token estimation and truncation.
+- `GeminiErrorKind.NotFound`, and HTTP 408 mapped to `Timeout`.
+- `DefaultModel` and `ModelPreference` are now honoured: a configured default model skips the
+  interactive picker, and the preference drives which model is suggested.
+- The mock API serves its OpenAPI document and gained a `simulate:404` scenario.
+- A comprehensive test suite (17 files) covering the API client, retry policy, error parser, SSE
+  reader, model ranking, model service, session statistics, environment context, options validation,
+  dependency registration, path resolution, formatting, and the console's conversation and
+  diagnostics loggers.
+- ADR-0012 (`.slnx` solution), ADR-0013 (xUnit v3 on the Microsoft Testing Platform), ADR-0014
+  (pure seams for testability).
+
+### Changed
+- The solution is now `GeminiClient.slnx` in the XML solution format, and it includes the test
+  project — `dotnet test` at the repository root now runs the suite instead of finding nothing.
+- Tests use `xunit.v3` 4.x on the Microsoft Testing Platform: the test project is an executable,
+  `Microsoft.NET.Test.Sdk`, `xunit.runner.visualstudio` and the coverage collector are gone, and
+  `global.json` selects the platform runner.
+- Request URIs are built from the configured `BaseUrl` rather than `HttpClient.BaseAddress`, and
+  model identifiers are normalised (`models/x` and `x` are the same model) in one place.
+- `ModelService` reports API failures through `GeminiErrorParser` like the rest of the client, and
+  matches model names exactly instead of by substring.
+- Options validation is a single explicit validator that reports every problem at once; the
+  DataAnnotations attributes and package are gone.
+- Query-string values are escaped with `Uri.EscapeDataString`; the `System.Web` dependency is gone.
+- The console's path helpers and elapsed-time formatting moved into the library; the two spinner
+  implementations became one.
+- Dropped unused packages: `Microsoft.Extensions.Http.Polly`, `Microsoft.Extensions.Logging.Console`,
+  `Microsoft.Extensions.Options.DataAnnotations`.
+- CI no longer passes VSTest-specific arguments or uploads TRX artifacts, and no longer fails fast
+  across the matrix.
+- No file in the repository carries code comments; the reasoning lives in the ADRs and the tests.
+
+### Fixed
+- A transient failure followed by a successful retry still threw: the previous error was never
+  cleared between attempts, so the loop reported the stale failure and leaked the successful
+  response. Retries now succeed.
+- Streaming responses beginning with a byte-order mark corrupted the first `data:` line from the
+  mock API.
+
+### Removed
+- `LearningByDoing.sln` — replaced by `GeminiClient.slnx`. Delete it; a directory containing both
+  breaks bare `dotnet` commands.
+- `GeminiClient/JsonSerializerContext.cs` — renamed to `GeminiJsonContext.cs`. Delete the old file
+  or the type will be declared twice.
+- `create-mock-api.sh` and `upgrade-grounding.sh` — scaffolding scripts that regenerate the old
+  structure and would overwrite the rewrite.
 
 ## [0.0.8] - 2026-07-11
 

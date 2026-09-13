@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/docs/">
+    <File Path="README.md" />
+    <File Path="changelog.md" />
+  </Folder>
+  <Project Path="GeminiClient/GeminiClient.csproj" />
+  <Project Path="GeminiClient.Tests/GeminiClient.Tests.csproj" />
+  <Project Path="GeminiClientConsole/GeminiClientConsole.csproj" />
+  <Project Path="GeminiMockApi/GeminiMockApi.csproj" />
+</Solution>

@@ -1,98 +1,176 @@
-// GeminiClient.Tests/GeminiErrorParserTests.cs
 using System.Net;
 using GeminiClient;
+using GeminiClient.Models;
 using Xunit;
 
 namespace GeminiClient.Tests;
 
-public class GeminiErrorParserTests
+public sealed class GeminiErrorParserTests
 {
     [Theory]
-    [InlineData("42s", 42)]
-    [InlineData("0s", 0)]
-    [InlineData("7", 7)]
-    public void ParseDuration_ParsesWholeSeconds(string value, double expectedSeconds)
+    [InlineData(400, GeminiErrorKind.BadRequest)]
+    [InlineData(401, GeminiErrorKind.Unauthorized)]
+    [InlineData(403, GeminiErrorKind.Unauthorized)]
+    [InlineData(404, GeminiErrorKind.NotFound)]
+    [InlineData(408, GeminiErrorKind.Timeout)]
+    [InlineData(429, GeminiErrorKind.RateLimited)]
+    [InlineData(500, GeminiErrorKind.ServerError)]
+    [InlineData(502, GeminiErrorKind.ServerError)]
+    [InlineData(503, GeminiErrorKind.ServiceUnavailable)]
+    [InlineData(418, GeminiErrorKind.Unknown)]
+    public void MapKind_MapsStatusCodes(int statusCode, GeminiErrorKind expected) =>
+        Assert.Equal(expected, GeminiErrorParser.MapKind(statusCode));
+
+    [Fact]
+    public void FromHttpResponse_ParsesRetryDelayAndMarksTransient()
     {
-        TimeSpan? result = GeminiErrorParser.ParseDuration(value);
-        Assert.NotNull(result);
-        Assert.Equal(expectedSeconds, result!.Value.TotalSeconds, precision: 3);
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse(
+            HttpStatusCode.TooManyRequests,
+            Responses.RateLimited);
+
+        Assert.Equal(GeminiErrorKind.RateLimited, error.Kind);
+        Assert.Equal("RESOURCE_EXHAUSTED", error.ApiStatus);
+        Assert.Equal(TimeSpan.FromSeconds(42), error.RetryAfter!.Value);
+        Assert.True(error.IsTransient);
+        Assert.False(error.IsQuotaZero);
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
     }
 
     [Fact]
-    public void ParseDuration_ParsesFractionalSeconds()
+    public void FromHttpResponse_DetectsZeroQuotaAndTurnsOffRetry()
     {
-        TimeSpan? result = GeminiErrorParser.ParseDuration("42.4s");
-        Assert.NotNull(result);
-        Assert.Equal(42.4, result!.Value.TotalSeconds, precision: 1);
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse(
+            HttpStatusCode.TooManyRequests,
+            Responses.QuotaZero);
+
+        Assert.True(error.IsQuotaZero);
+        Assert.False(error.IsTransient);
+        Assert.Contains("isn't available on your current API plan", error.Message);
     }
+
+    [Theory]
+    [InlineData(503)]
+    [InlineData(500)]
+    public void FromHttpResponse_TreatsServerFailuresAsTransient(int statusCode)
+    {
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse((HttpStatusCode)statusCode, Responses.Overloaded);
+        Assert.True(error.IsTransient);
+    }
+
+    [Fact]
+    public void FromHttpResponse_IncludesServerMessageForBadRequest()
+    {
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse(HttpStatusCode.BadRequest, Responses.BadRequest);
+
+        Assert.Equal(GeminiErrorKind.BadRequest, error.Kind);
+        Assert.Contains("invalid argument", error.Message);
+        Assert.False(error.IsTransient);
+    }
+
+    [Fact]
+    public void FromHttpResponse_HandlesEmptyBody()
+    {
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse(HttpStatusCode.InternalServerError, null);
+
+        Assert.Equal(GeminiErrorKind.ServerError, error.Kind);
+        Assert.Null(error.ApiStatus);
+        Assert.Null(error.RetryAfter);
+    }
+
+    [Fact]
+    public void FromHttpResponse_HandlesNonJsonBody()
+    {
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse(HttpStatusCode.BadGateway, "<html>502</html>");
+
+        Assert.Equal(GeminiErrorKind.ServerError, error.Kind);
+        Assert.Contains("502", error.Message);
+    }
+
+    [Fact]
+    public void FromHttpResponse_PreservesInnerException()
+    {
+        InvalidOperationException inner = new("boom");
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse(HttpStatusCode.BadRequest, null, inner);
+
+        Assert.Same(inner, error.InnerException);
+    }
+
+    [Fact]
+    public void FromHttpResponse_ExplainsNotFound()
+    {
+        GeminiApiException error = GeminiErrorParser.FromHttpResponse(HttpStatusCode.NotFound, Responses.NotFound);
+
+        Assert.Equal(GeminiErrorKind.NotFound, error.Kind);
+        Assert.Contains("not found", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("42s", 42)]
+    [InlineData("42.405s", 42.405)]
+    [InlineData("0s", 0)]
+    [InlineData("7", 7)]
+    public void ParseDuration_ReadsProtobufDurations(string input, double expectedSeconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), GeminiErrorParser.ParseDuration(input)!.Value);
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("not-a-duration")]
-    public void ParseDuration_ReturnsNullForInvalidInput(string? value)
+    [InlineData("soon")]
+    [InlineData("-5s")]
+    public void ParseDuration_RejectsInvalidInput(string? input) =>
+        Assert.Null(GeminiErrorParser.ParseDuration(input));
+
+    [Fact]
+    public void ParseDuration_IsCultureInvariant()
     {
-        Assert.Null(GeminiErrorParser.ParseDuration(value));
+        Assert.Equal(TimeSpan.FromSeconds(1.5), GeminiErrorParser.ParseDuration("1.5s")!.Value);
+    }
+
+    [Fact]
+    public void TryParseErrorBody_ReturnsNullForGarbage()
+    {
+        Assert.Null(GeminiErrorParser.TryParseErrorBody("not json"));
+        Assert.Null(GeminiErrorParser.TryParseErrorBody(""));
+        Assert.Null(GeminiErrorParser.TryParseErrorBody(null));
+    }
+
+    [Fact]
+    public void TryParseErrorBody_ReadsFullEnvelope()
+    {
+        GeminiErrorBody body = GeminiErrorParser.TryParseErrorBody(Responses.RateLimited)!;
+
+        Assert.Equal(429, body.Code);
+        Assert.Equal("RESOURCE_EXHAUSTED", body.Status);
+        Assert.NotNull(body.Details);
+        Assert.Equal("type.googleapis.com/google.rpc.RetryInfo", body.Details![0].Type);
+    }
+
+    [Fact]
+    public void ExtractRetryDelay_ReturnsNullWithoutDetails() =>
+        Assert.Null(GeminiErrorParser.ExtractRetryDelay(new GeminiErrorBody { Message = "no details" }));
+
+    [Fact]
+    public void ExtractRetryDelay_SkipsDetailsWithoutDelay()
+    {
+        GeminiErrorBody body = new()
+        {
+            Details =
+            [
+                new GeminiErrorDetail { Type = "type.googleapis.com/google.rpc.Help" },
+                new GeminiErrorDetail { Type = "type.googleapis.com/google.rpc.RetryInfo", RetryDelay = "12s" }
+            ]
+        };
+
+        Assert.Equal(TimeSpan.FromSeconds(12), GeminiErrorParser.ExtractRetryDelay(body)!.Value);
     }
 
     [Theory]
-    [InlineData("You exceeded your quota. limit: 0. Upgrade.", true)]
-    [InlineData("LIMIT: 0 today", true)]
-    [InlineData("Rate limited, retry soon", false)]
-    public void IsQuotaZero_DetectsZeroTierLimit(string message, bool expected)
-    {
+    [InlineData("quota exceeded. limit: 0. upgrade", true)]
+    [InlineData("QUOTA EXCEEDED. LIMIT: 0", true)]
+    [InlineData("limit: 10", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsQuotaZero_DetectsFreeTierExhaustion(string? message, bool expected) =>
         Assert.Equal(expected, GeminiErrorParser.IsQuotaZero(message));
-    }
-
-    [Fact]
-    public void FromHttpResponse_RateLimitedWithRetryInfo_IsTransientAndCarriesRetryAfter()
-    {
-        const string body =
-            """{"error":{"code":429,"message":"Resource exhausted. Please retry in 42.4s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"42s"}]}}""";
-
-        GeminiApiException ex = GeminiErrorParser.FromHttpResponse(HttpStatusCode.TooManyRequests, body);
-
-        Assert.Equal(GeminiErrorKind.RateLimited, ex.Kind);
-        Assert.True(ex.IsTransient);
-        Assert.False(ex.IsQuotaZero);
-        Assert.NotNull(ex.RetryAfter);
-        Assert.Equal(42, ex.RetryAfter!.Value.TotalSeconds, precision: 0);
-        Assert.Equal("RESOURCE_EXHAUSTED", ex.ApiStatus);
-    }
-
-    [Fact]
-    public void FromHttpResponse_QuotaZero_IsNotTransient()
-    {
-        const string body =
-            """{"error":{"code":429,"message":"Quota exceeded. limit: 0.","status":"RESOURCE_EXHAUSTED"}}""";
-
-        GeminiApiException ex = GeminiErrorParser.FromHttpResponse(HttpStatusCode.TooManyRequests, body);
-
-        Assert.Equal(GeminiErrorKind.RateLimited, ex.Kind);
-        Assert.True(ex.IsQuotaZero);
-        Assert.False(ex.IsTransient); // retrying a zero-tier limit is pointless
-    }
-
-    [Fact]
-    public void FromHttpResponse_ServiceUnavailable_IsTransient()
-    {
-        const string body = """{"error":{"code":503,"message":"overloaded","status":"UNAVAILABLE"}}""";
-        GeminiApiException ex = GeminiErrorParser.FromHttpResponse(HttpStatusCode.ServiceUnavailable, body);
-
-        Assert.Equal(GeminiErrorKind.ServiceUnavailable, ex.Kind);
-        Assert.True(ex.IsTransient);
-    }
-
-    [Theory]
-    [InlineData(400, GeminiErrorKind.BadRequest, false)]
-    [InlineData(401, GeminiErrorKind.Unauthorized, false)]
-    [InlineData(403, GeminiErrorKind.Unauthorized, false)]
-    [InlineData(500, GeminiErrorKind.ServerError, true)]
-    public void FromHttpResponse_MapsStatusCodesToKinds(int status, GeminiErrorKind expectedKind, bool expectedTransient)
-    {
-        GeminiApiException ex = GeminiErrorParser.FromHttpResponse((HttpStatusCode)status, body: null);
-        Assert.Equal(expectedKind, ex.Kind);
-        Assert.Equal(expectedTransient, ex.IsTransient);
-    }
 }

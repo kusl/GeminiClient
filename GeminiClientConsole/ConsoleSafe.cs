@@ -1,16 +1,8 @@
-// GeminiClientConsole/ConsoleSafe.cs
 namespace GeminiClientConsole;
 
-/// <summary>
-/// Thin wrappers around <see cref="Console"/> that never throw when output is redirected
-/// (piped to a file, running under CI, or a terminal that doesn't support colour/size).
-/// The raw <see cref="Console"/> APIs throw <see cref="IOException"/> for cursor/width operations
-/// when there is no real console, which is exactly the situation where the fancy UI should degrade
-/// gracefully rather than crash.
-/// </summary>
 internal static class ConsoleSafe
 {
-    private const int FallbackWidth = 80;
+    public const int FallbackWidth = 80;
 
     public static bool CanStyle => !Console.IsOutputRedirected;
 
@@ -48,7 +40,6 @@ internal static class ConsoleSafe
         }
         catch (IOException)
         {
-            // no console; ignore
         }
     }
 
@@ -65,7 +56,6 @@ internal static class ConsoleSafe
         }
         catch (IOException)
         {
-            // no console; ignore
         }
     }
 
@@ -82,7 +72,6 @@ internal static class ConsoleSafe
         }
         catch (IOException)
         {
-            // no console; ignore
         }
     }
 

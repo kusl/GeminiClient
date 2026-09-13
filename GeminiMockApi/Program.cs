@@ -1,20 +1,33 @@
-var builder = WebApplication.CreateBuilder(args);
+namespace GeminiMockApi;
 
-builder.Services.AddControllers();
-// Add CORS to allow requests from anywhere during testing
-builder.Services.AddCors(options => options.AddPolicy("AllowAll", policy =>
-    policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
+public static class Program
+{
+    public const string CorsPolicyName = "AllowAll";
+    public const string ListenUrl = "http://localhost:5000";
 
-var app = builder.Build();
+    public static void Main(string[] args)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-app.UseCors("AllowAll");
-app.MapControllers();
+        builder.Services.AddControllers();
+        builder.Services.AddOpenApi();
+        builder.Services.AddCors(options => options.AddPolicy(
+            CorsPolicyName,
+            policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
 
-Console.ForegroundColor = ConsoleColor.Green;
-Console.WriteLine("=================================================");
-Console.WriteLine("   ♊ GEMINI MOCK API RUNNING");
-Console.WriteLine("   📡 Listening on: http://localhost:5000");
-Console.WriteLine("=================================================");
-Console.ResetColor();
+        WebApplication app = builder.Build();
 
-app.Run("http://localhost:5000");
+        app.UseCors(CorsPolicyName);
+        app.MapOpenApi();
+        app.MapControllers();
+
+        Console.ForegroundColor = ConsoleColor.Green;
+        Console.WriteLine("=================================================");
+        Console.WriteLine("   ♊ GEMINI MOCK API RUNNING");
+        Console.WriteLine($"   📡 Listening on: {ListenUrl}");
+        Console.WriteLine("   🧪 Prompts: 'chunks,delayMs,words' or 'simulate:429|quota|503|500|400|404|block'");
+        Console.ResetColor();
+
+        app.Run(ListenUrl);
+    }
+}

@@ -1,19 +1,21 @@
-// GeminiClient/GeminiApiClient.cs
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using System.Web;
 using GeminiClient.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace GeminiClient;
 
-public class GeminiApiClient : IGeminiApiClient
+public sealed class GeminiApiClient : IGeminiApiClient
 {
-    private static readonly TimeSpan s_maxRetryDelay = TimeSpan.FromSeconds(60);
+    public const string GenerateContentMethod = "generateContent";
+    public const string StreamGenerateContentMethod = "streamGenerateContent";
+
+    private const string TimeoutMessage = "The request timed out before the server responded.";
+    private const string NetworkMessage = "Could not reach the Gemini API. Check your internet connection.";
 
     private readonly HttpClient _httpClient;
     private readonly GeminiApiOptions _options;
@@ -33,15 +35,14 @@ public class GeminiApiClient : IGeminiApiClient
 
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
         {
-            throw new ArgumentException("ApiKey is missing in GeminiApiOptions.");
+            throw new ArgumentException("ApiKey is missing in GeminiApiOptions.", nameof(options));
         }
+
         if (string.IsNullOrWhiteSpace(_options.BaseUrl))
         {
-            throw new ArgumentException("BaseUrl is missing in GeminiApiOptions.");
+            throw new ArgumentException("BaseUrl is missing in GeminiApiOptions.", nameof(options));
         }
     }
-
-    // ---- Convenience (single-turn) overloads -------------------------------------------------
 
     public Task<string?> GenerateContentAsync(string modelName, string prompt, CancellationToken cancellationToken = default)
     {
@@ -55,28 +56,26 @@ public class GeminiApiClient : IGeminiApiClient
         return StreamGenerateContentAsync(modelName, SingleTurn(prompt), cancellationToken);
     }
 
-    // ---- Multi-turn (stateful) implementations ------------------------------------------------
-
     public async Task<string?> GenerateContentAsync(string modelName, List<Content> history, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
         ArgumentNullException.ThrowIfNull(history);
 
-        Uri requestUri = BuildRequestUri(modelName, "generateContent", sse: false);
+        Uri requestUri = BuildRequestUri(modelName, GenerateContentMethod, sse: false);
         string json = SerializeRequest(history);
 
-        using CancellationTokenSource timeoutCts = CreateLinkedTimeout(cancellationToken, out CancellationToken effective);
+        using CancellationTokenSource timeout = CreateLinkedTimeout(cancellationToken, out CancellationToken effective);
 
         _logger.LogInformation("Sending request to {Model} with {Count} history item(s)", modelName, history.Count);
 
         using HttpResponseMessage response = await SendWithRetryAsync(
-            () => CreateJsonRequest(HttpMethod.Post, requestUri, json),
+            () => CreateJsonRequest(requestUri, json),
             HttpCompletionOption.ResponseContentRead,
-            "generateContent",
+            GenerateContentMethod,
             effective,
             cancellationToken);
 
-        string body = await SafeReadBodyAsync(response, effective);
+        string body = await ReadBodyAsync(response, effective);
 
         GeminiResponse? parsed;
         try
@@ -85,16 +84,17 @@ public class GeminiApiClient : IGeminiApiClient
         }
         catch (JsonException ex)
         {
-            throw new GeminiApiException("The API returned a response that could not be parsed.",
-                GeminiErrorKind.InvalidResponse, innerException: ex);
+            throw new GeminiApiException(
+                "The API returned a response that could not be parsed.",
+                GeminiErrorKind.InvalidResponse,
+                innerException: ex);
         }
 
         ThrowIfBlocked(parsed);
         LogUsage(parsed);
 
-        string? text = parsed?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
         _logger.LogInformation("Received response from {Model}", modelName);
-        return text;
+        return parsed?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
     }
 
     public async IAsyncEnumerable<string> StreamGenerateContentAsync(
@@ -105,24 +105,21 @@ public class GeminiApiClient : IGeminiApiClient
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
         ArgumentNullException.ThrowIfNull(history);
 
-        Uri requestUri = BuildRequestUri(modelName, "streamGenerateContent", sse: true);
+        Uri requestUri = BuildRequestUri(modelName, StreamGenerateContentMethod, sse: true);
         string json = SerializeRequest(history);
 
         _logger.LogInformation("Opening stream to {Model} with {Count} history item(s)", modelName, history.Count);
 
-        // Establishing the response is the retryable phase (429/503 surface here, before any
-        // token is yielded). Streaming has no overall timeout — long generations are legitimate,
-        // and the caller can cancel via the supplied token (e.g. Ctrl+C).
         HttpResponseMessage response = await SendWithRetryAsync(
             () => CreateSseRequest(requestUri, json),
             HttpCompletionOption.ResponseHeadersRead,
-            "streamGenerateContent",
+            StreamGenerateContentMethod,
             cancellationToken,
             cancellationToken);
 
         using (response)
         using (Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken))
-        using (StreamReader reader = new(stream))
+        using (StreamReader reader = new(stream, Encoding.UTF8))
         {
             while (true)
             {
@@ -131,25 +128,21 @@ public class GeminiApiClient : IGeminiApiClient
                 {
                     break;
                 }
-                if (string.IsNullOrWhiteSpace(line) || line.StartsWith(':'))
-                {
-                    continue; // comment / keep-alive
-                }
-                if (!line.StartsWith("data:", StringComparison.Ordinal))
+
+                if (!SseEventReader.TryGetData(line, out string payload))
                 {
                     continue;
                 }
 
-                string payload = line["data:".Length..].TrimStart();
-                if (payload == "[DONE]")
+                if (SseEventReader.IsDone(payload))
                 {
                     break;
                 }
 
-                string? textChunk = TryExtractChunk(payload);
-                if (!string.IsNullOrEmpty(textChunk))
+                string? chunk = TryExtractChunk(payload);
+                if (!string.IsNullOrEmpty(chunk))
                 {
-                    yield return textChunk;
+                    yield return chunk;
                 }
             }
         }
@@ -157,57 +150,48 @@ public class GeminiApiClient : IGeminiApiClient
         _logger.LogInformation("Stream completed for {Model}", modelName);
     }
 
-    // ---- Request plumbing ---------------------------------------------------------------------
-
-    private static List<Content> SingleTurn(string prompt) =>
-        [new Content { Role = "user", Parts = [new Part { Text = prompt }] }];
-
     private Uri BuildRequestUri(string modelName, string method, bool sse)
     {
-        string query = $"key={HttpUtility.UrlEncode(_options.ApiKey)}";
+        string baseUrl = _options.BaseUrl!.TrimEnd('/');
+        string identifier = GeminiModel.NormalizeIdentifier(modelName);
+        string query = $"key={Uri.EscapeDataString(_options.ApiKey!)}";
+
         if (sse)
         {
             query += "&alt=sse";
         }
 
-        UriBuilder builder = new(_httpClient.BaseAddress!)
-        {
-            Path = $"/v1beta/models/{modelName}:{method}",
-            Query = query
-        };
-        return builder.Uri;
+        return new Uri($"{baseUrl}/v1beta/models/{identifier}:{method}?{query}", UriKind.Absolute);
     }
+
+    private static List<Content> SingleTurn(string prompt) =>
+        [new Content { Role = "user", Parts = [new Part { Text = prompt }] }];
 
     private string SerializeRequest(List<Content> history)
     {
-        GeminiRequest requestBody = new()
+        GeminiRequest body = new()
         {
             Contents = history,
             SystemInstruction = _contextService.GetSystemInstruction()
         };
-        return JsonSerializer.Serialize(requestBody, GeminiJsonContext.Default.GeminiRequest);
+
+        return JsonSerializer.Serialize(body, GeminiJsonContext.Default.GeminiRequest);
     }
 
-    private static HttpRequestMessage CreateJsonRequest(HttpMethod method, Uri uri, string json) =>
-        new(method, uri)
+    private static HttpRequestMessage CreateJsonRequest(Uri uri, string json) =>
+        new(HttpMethod.Post, uri)
         {
-            // Disposed together with the request message.
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
 
     private static HttpRequestMessage CreateSseRequest(Uri uri, string json)
     {
-        HttpRequestMessage request = CreateJsonRequest(HttpMethod.Post, uri, json);
+        HttpRequestMessage request = CreateJsonRequest(uri, json);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
         return request;
     }
 
-    /// <summary>
-    /// Sends a request with bounded retry on transient failures, honouring the server's
-    /// Retry-After when present. Returns a successful response or throws a <see cref="GeminiApiException"/>.
-    /// A fresh <see cref="HttpRequestMessage"/> is created per attempt because messages are single-use.
-    /// </summary>
     private async Task<HttpResponseMessage> SendWithRetryAsync(
         Func<HttpRequestMessage> requestFactory,
         HttpCompletionOption completionOption,
@@ -220,63 +204,72 @@ public class GeminiApiClient : IGeminiApiClient
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            // Only the caller's own cancellation should surface as OperationCanceledException.
             callerToken.ThrowIfCancellationRequested();
+            lastError = null;
 
             HttpResponseMessage? response = null;
-            HttpRequestMessage request = requestFactory();
-            try
+            using (HttpRequestMessage request = requestFactory())
             {
-                response = await _httpClient.SendAsync(request, completionOption, effectiveToken);
-            }
-            catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
-            {
-                throw; // genuine caller cancellation
-            }
-            catch (OperationCanceledException oce)
-            {
-                lastError = new GeminiApiException("The request timed out before the server responded.",
-                    GeminiErrorKind.Timeout, isTransient: false, innerException: oce);
-            }
-            catch (HttpRequestException hre)
-            {
-                lastError = new GeminiApiException("Could not reach the Gemini API. Check your internet connection.",
-                    GeminiErrorKind.Network, isTransient: true, innerException: hre);
-            }
-            finally
-            {
-                request.Dispose();
+                try
+                {
+                    response = await _httpClient.SendAsync(request, completionOption, effectiveToken);
+                }
+                catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (OperationCanceledException ex)
+                {
+                    lastError = new GeminiApiException(TimeoutMessage, GeminiErrorKind.Timeout, innerException: ex);
+                }
+                catch (HttpRequestException ex)
+                {
+                    lastError = new GeminiApiException(NetworkMessage, GeminiErrorKind.Network, isTransient: true, innerException: ex);
+                }
             }
 
-            if (lastError is null && response is not null)
+            if (response is not null)
             {
                 if (response.IsSuccessStatusCode)
                 {
                     return response;
                 }
 
-                string errorBody = await SafeReadBodyAsync(response, effectiveToken);
+                string errorBody = await ReadBodyAsync(response, effectiveToken);
                 HttpStatusCode status = response.StatusCode;
                 response.Dispose();
 
                 lastError = GeminiErrorParser.FromHttpResponse(status, errorBody);
-                _logger.LogDebug("{Operation} attempt {Attempt}/{Max} failed: HTTP {Code} ({Kind})",
+                _logger.LogDebug(
+                    "{Operation} attempt {Attempt}/{Max} failed: HTTP {Code} ({Kind})",
                     operation, attempt, maxAttempts, (int)status, lastError.Kind);
             }
             else
             {
-                _logger.LogDebug("{Operation} attempt {Attempt}/{Max} failed: {Kind}",
+                _logger.LogDebug(
+                    "{Operation} attempt {Attempt}/{Max} failed: {Kind}",
                     operation, attempt, maxAttempts, lastError!.Kind);
             }
 
-            bool canRetry = attempt < maxAttempts && lastError.IsTransient && !callerToken.IsCancellationRequested;
+            bool canRetry = attempt < maxAttempts && lastError!.IsTransient && !callerToken.IsCancellationRequested;
             if (!canRetry)
             {
                 break;
             }
 
-            TimeSpan delay = ComputeRetryDelay(attempt, lastError.RetryAfter);
-            _logger.LogDebug("Retrying {Operation} in {Delay:0.#}s", operation, delay.TotalSeconds);
+            TimeSpan delay = GeminiRetryPolicy.ComputeDelay(
+                attempt,
+                lastError.RetryAfter,
+                _options.RetryBaseDelay,
+                _options.MaxRetryDelay,
+                Random.Shared.NextDouble());
+
+            if (delay <= TimeSpan.Zero)
+            {
+                continue;
+            }
+
+            _logger.LogDebug("Retrying {Operation} in {Seconds:0.#}s", operation, delay.TotalSeconds);
 
             try
             {
@@ -284,18 +277,14 @@ public class GeminiApiClient : IGeminiApiClient
             }
             catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
             {
-                // The caller (e.g. Ctrl+C) cancelled while we were waiting to retry.
                 throw;
             }
             catch (OperationCanceledException)
             {
-                // The overall request timeout elapsed during the back-off wait. Surface it as a
-                // timeout rather than letting a raw cancellation escape and be mislabelled.
                 throw new GeminiApiException(
                     "The request timed out while waiting to retry after a transient error. "
                         + "You can try again or increase TimeoutSeconds.",
                     GeminiErrorKind.Timeout,
-                    isTransient: false,
                     innerException: lastError);
             }
         }
@@ -303,33 +292,20 @@ public class GeminiApiClient : IGeminiApiClient
         throw lastError!;
     }
 
-    private static TimeSpan ComputeRetryDelay(int attempt, TimeSpan? serverSuggested)
-    {
-        if (serverSuggested is { } suggested && suggested > TimeSpan.Zero)
-        {
-            return suggested < s_maxRetryDelay ? suggested : s_maxRetryDelay;
-        }
-
-        // Exponential backoff (1s, 2s, 4s, ...) with up to +50% jitter, capped.
-        double baseSeconds = Math.Min(Math.Pow(2, attempt - 1), s_maxRetryDelay.TotalSeconds);
-        double jitter = Random.Shared.NextDouble() * 0.5 * baseSeconds;
-        double total = Math.Min(baseSeconds + jitter, s_maxRetryDelay.TotalSeconds);
-        return TimeSpan.FromSeconds(total);
-    }
-
     private CancellationTokenSource CreateLinkedTimeout(CancellationToken caller, out CancellationToken effective)
     {
-        CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(caller);
+        CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(caller);
+
         if (_options.TimeoutSeconds > 0)
         {
-            cts.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
+            source.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
         }
 
-        effective = cts.Token;
-        return cts;
+        effective = source.Token;
+        return source;
     }
 
-    private static async Task<string> SafeReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         try
         {
@@ -345,8 +321,8 @@ public class GeminiApiClient : IGeminiApiClient
     {
         try
         {
-            GeminiResponse? streamResponse = JsonSerializer.Deserialize(jsonData, GeminiJsonContext.Default.GeminiResponse);
-            return streamResponse?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
+            GeminiResponse? chunk = JsonSerializer.Deserialize(jsonData, GeminiJsonContext.Default.GeminiResponse);
+            return chunk?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
         }
         catch (JsonException ex)
         {
@@ -373,16 +349,16 @@ public class GeminiApiClient : IGeminiApiClient
         }
 
         Candidate? first = hasCandidates ? response.Candidates[0] : null;
-        string? finish = first?.FinishReason;
+        string? finishReason = first?.FinishReason;
         bool hasText = !string.IsNullOrEmpty(first?.Content?.Parts?.FirstOrDefault()?.Text);
 
         if (!hasText
-            && !string.IsNullOrEmpty(finish)
-            && !finish.Equals("STOP", StringComparison.OrdinalIgnoreCase)
-            && !finish.Equals("MAX_TOKENS", StringComparison.OrdinalIgnoreCase))
+            && !string.IsNullOrEmpty(finishReason)
+            && !finishReason.Equals("STOP", StringComparison.OrdinalIgnoreCase)
+            && !finishReason.Equals("MAX_TOKENS", StringComparison.OrdinalIgnoreCase))
         {
             throw new GeminiApiException(
-                $"The response was withheld (finish reason: {finish}).",
+                $"The response was withheld (finish reason: {finishReason}).",
                 GeminiErrorKind.ContentBlocked);
         }
     }
@@ -391,7 +367,8 @@ public class GeminiApiClient : IGeminiApiClient
     {
         if (response?.UsageMetadata is { } usage)
         {
-            _logger.LogDebug("Token usage — prompt: {Prompt}, candidates: {Candidates}, total: {Total}",
+            _logger.LogDebug(
+                "Token usage — prompt: {Prompt}, candidates: {Candidates}, total: {Total}",
                 usage.PromptTokenCount, usage.CandidatesTokenCount, usage.TotalTokenCount);
         }
     }

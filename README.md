@@ -39,6 +39,9 @@ dotnet build
 dotnet run --project GeminiClientConsole
 ```
 
+The solution file is `GeminiClient.slnx` (the XML solution format). `dotnet build`, `dotnet test`
+and `dotnet restore` find it automatically when run from the repository root.
+
 ## Configuration
 
 The app needs a Gemini API key in the `GeminiSettings` section. Configuration is resolved relative
@@ -64,13 +67,28 @@ Example `appsettings.json`:
     "BaseUrl": "https://generativelanguage.googleapis.com/",
     "DefaultModel": "gemini-2.5-flash",
     "TimeoutSeconds": 100,
-    "MaxRetries": 3
+    "MaxRetries": 3,
+    "RetryBaseDelayMilliseconds": 1000,
+    "MaxRetryDelayMilliseconds": 60000,
+    "EnableDetailedLogging": false
   }
 }
 ```
 
-`TimeoutSeconds` applies to non-streaming requests (streaming has no overall timeout so long
-generations aren't cut off). `MaxRetries` bounds automatic retries of transient failures.
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ApiKey` | *(none)* | Required. Your Gemini API key. |
+| `BaseUrl` | `https://generativelanguage.googleapis.com/` | Absolute http/https endpoint; point it at the mock API for offline work. |
+| `DefaultModel` | *(none)* | Skips the interactive model picker when set. |
+| `ModelPreference` | `Fastest` | `Fastest`, `MostCapable`, or `Balanced`. |
+| `TimeoutSeconds` | `100` | Per-call timeout for non-streaming requests (1–3600). Streaming has no overall timeout so long generations aren't cut off. |
+| `MaxRetries` | `3` | Bound on automatic retries of transient failures (0–10). |
+| `RetryBaseDelayMilliseconds` | `1000` | First backoff step; doubles per attempt with jitter. |
+| `MaxRetryDelayMilliseconds` | `60000` | Ceiling applied to backoff and to server-suggested delays. |
+| `EnableDetailedLogging` | `false` | Verbose diagnostics in the session log file. |
+
+Settings are validated on first use; an invalid combination fails fast with every problem listed at
+once rather than one at a time.
 
 ## Commands
 
@@ -101,28 +119,60 @@ If you hit a problem, the diagnostics log is the thing to attach to a bug report
 ## Project structure
 
 - **`GeminiClient/`** — reusable library: HTTP client, streaming, typed error model and parser,
-  model ranking, environment-context builder, and session-statistics aggregation.
+  retry policy, model ranking, environment-context builder, path resolution, formatting helpers, and
+  session-statistics aggregation.
 - **`GeminiClientConsole/`** — the interactive CLI: REPL, rendering, commands, and logging.
 - **`GeminiMockApi/`** — a local mock of the Gemini endpoints, including on-demand error scenarios
-  (`simulate:429|quota|503|500|400|block`) for offline testing.
-- **`GeminiClient.Tests/`** — xUnit tests for the pure library logic.
+  (`simulate:429|quota|503|500|400|404|block`) for offline testing.
+- **`GeminiClient.Tests/`** — xUnit tests covering the library and the console's file-facing pieces.
 - **`Directory.Build.props` / `Directory.Packages.props`** — single source of truth for the version
   and for dependency versions.
+- **`global.json`** — selects the Microsoft Testing Platform runner for `dotnet test`.
 - **`docs/adr/`** — Architecture Decision Records explaining the design.
 
-### Running the tests
-
-The test project is included but not yet wired into the solution. Add it once and run:
+## Running the tests
 
 ```bash
-dotnet sln add GeminiClient.Tests/GeminiClient.Tests.csproj
 dotnet test
 ```
+
+The test project uses **xunit.v3 4.x** on the **Microsoft Testing Platform**. The test assembly is
+itself an executable, so you can also run it directly for faster, filtered runs:
+
+```bash
+dotnet run --project GeminiClient.Tests -- --filter-method "*Retry*"
+```
+
+## Running against the mock API
+
+```bash
+dotnet run --project GeminiMockApi
+```
+
+Then set `GeminiSettings:BaseUrl` to the address the mock prints (for example
+`http://localhost:5057/`) and use any non-empty API key. Prompt the model with
+`simulate:429`, `simulate:quota`, `simulate:503`, `simulate:500`, `simulate:400`, `simulate:404`, or
+`simulate:block` to exercise each error path. The mock also serves its OpenAPI document at
+`/openapi/v1.json`.
+
+## Publishing
+
+```bash
+dotnet publish GeminiClientConsole/GeminiClientConsole.csproj \
+  --configuration Release \
+  --runtime linux-x64 \
+  --self-contained true \
+  --output ./publish/linux-x64 \
+  -p:PublishSingleFile=true \
+  -p:PublishTrimmed=true
+```
+
+Swap `linux-x64` for `win-x64`, `osx-arm64`, or any other supported runtime identifier.
 
 ## Versioning
 
 The version is defined once, in `Directory.Build.props`. Continuous integration appends the build
-run number to produce the published version (e.g. `0.0.8` → `0.0.8.<run>`).
+run number to produce the published version (e.g. `0.1.0` → `0.1.0.<run>`).
 
 ## License
 

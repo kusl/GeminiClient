@@ -1,10 +1,8 @@
-// GeminiClient/Models/GeminiResponse.cs
 using System.Text.Json.Serialization;
 
 namespace GeminiClient.Models;
 
-/// <summary>Response structure returned by the Gemini generateContent / streamGenerateContent endpoints.</summary>
-public class GeminiResponse
+public sealed class GeminiResponse
 {
     [JsonPropertyName("candidates")]
     public List<Candidate> Candidates { get; set; } = [];
@@ -16,7 +14,7 @@ public class GeminiResponse
     public UsageMetadata? UsageMetadata { get; set; }
 }
 
-public class Candidate
+public sealed class Candidate
 {
     [JsonPropertyName("content")]
     public Content? Content { get; set; }
@@ -31,7 +29,7 @@ public class Candidate
     public List<SafetyRating> SafetyRatings { get; set; } = [];
 }
 
-public class SafetyRating
+public sealed class SafetyRating
 {
     [JsonPropertyName("category")]
     public string? Category { get; set; }
@@ -43,11 +41,7 @@ public class SafetyRating
     public bool? Blocked { get; set; }
 }
 
-/// <summary>
-/// Feedback about the prompt itself. When a prompt is blocked, <see cref="BlockReason"/> is set
-/// and the response contains no candidates.
-/// </summary>
-public class PromptFeedback
+public sealed class PromptFeedback
 {
     [JsonPropertyName("blockReason")]
     public string? BlockReason { get; set; }
@@ -56,8 +50,7 @@ public class PromptFeedback
     public List<SafetyRating> SafetyRatings { get; set; } = [];
 }
 
-/// <summary>Token accounting returned by the API. All fields are optional depending on the model.</summary>
-public class UsageMetadata
+public sealed class UsageMetadata
 {
     [JsonPropertyName("promptTokenCount")]
     public int? PromptTokenCount { get; set; }

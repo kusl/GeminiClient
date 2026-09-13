@@ -1,34 +1,60 @@
-// GeminiClientConsole/ConsoleModelSelector.cs
 using GeminiClient;
 using GeminiClient.Models;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace GeminiClientConsole;
 
-/// <summary>
-/// Presents the available models and lets the user pick one. Ordering and the default suggestion
-/// come from <see cref="GeminiModelRanking"/> so stable, general-purpose text models are preferred
-/// and preview/specialised variants are clearly labelled and never chosen by default.
-/// </summary>
-public class ConsoleModelSelector
+public sealed class ConsoleModelSelector
 {
-    private const string FallbackDefault = "gemini-2.5-flash";
+    public const string FallbackDefault = "gemini-2.5-flash";
+
+    private static readonly TimeSpan s_selectionTimeout = TimeSpan.FromMinutes(5);
 
     private readonly IModelService _modelService;
+    private readonly GeminiApiOptions _options;
     private readonly ILogger<ConsoleModelSelector> _logger;
     private IReadOnlyList<GeminiModel> _cachedModels = [];
 
-    public ConsoleModelSelector(IModelService modelService, ILogger<ConsoleModelSelector> logger)
+    public ConsoleModelSelector(
+        IModelService modelService,
+        IOptions<GeminiApiOptions> options,
+        ILogger<ConsoleModelSelector> logger)
     {
         _modelService = modelService ?? throw new ArgumentNullException(nameof(modelService));
+        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    public static ModelSelectionCriteria CriteriaFor(string? preference) => new()
+    {
+        Preference = Enum.TryParse(preference, ignoreCase: true, out ModelPreference parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : ModelPreference.Fastest,
+        RequiredCapability = ModelCapability.TextGeneration,
+        PreferStable = true
+    };
+
+    public async Task<string> SelectInitialModelAsync(CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(_options.DefaultModel))
+        {
+            string configured = GeminiModel.NormalizeIdentifier(_options.DefaultModel);
+            _logger.LogInformation("Model selected: {Model} (configured)", configured);
+            return configured;
+        }
+
+        return await SelectModelInteractivelyAsync(cancellationToken);
     }
 
     public async Task<string> SelectModelInteractivelyAsync(CancellationToken cancellationToken = default)
     {
-        await LoadModelsWithSpinnerAsync(cancellationToken);
+        await LoadModelsAsync(cancellationToken);
 
-        string defaultName = GeminiModelRanking.RecommendDefault(_cachedModels) ?? FallbackDefault;
+        string defaultName =
+            GeminiModelRanking.Recommend(_cachedModels, CriteriaFor(_options.ModelPreference))?.GetModelIdentifier()
+            ?? GeminiModelRanking.RecommendDefault(_cachedModels)
+            ?? FallbackDefault;
 
         Console.WriteLine();
         ConsoleSafe.WriteLineColored("🤖 Available Gemini models:", ConsoleColor.White);
@@ -37,19 +63,15 @@ public class ConsoleModelSelector
         for (int i = 0; i < _cachedModels.Count; i++)
         {
             GeminiModel model = _cachedModels[i];
-            string id = model.GetModelIdentifier();
-            string description = model.Description ?? model.DisplayName ?? "Google Gemini model";
-            if (description.Length > 60)
-            {
-                description = description[..57] + "...";
-            }
+            string identifier = model.GetModelIdentifier();
+            string description = Formatting.Truncate(model.Description ?? model.DisplayName ?? "Google Gemini model", 57);
 
-            string tag = GeminiModelRanking.IsSpecialised(id)
+            string tag = GeminiModelRanking.IsSpecialised(identifier)
                 ? " (specialised)"
-                : GeminiModelRanking.IsUnstable(id) ? " (preview)" : string.Empty;
+                : GeminiModelRanking.IsUnstable(identifier) ? " (preview)" : string.Empty;
 
             ConsoleSafe.WriteColored($"  [{i + 1}] ", ConsoleColor.Cyan);
-            ConsoleSafe.WriteColored(id, ConsoleColor.White);
+            ConsoleSafe.WriteColored(identifier, ConsoleColor.White);
             ConsoleSafe.WriteLineColored($"{tag} — {description}", ConsoleColor.DarkGray);
         }
 
@@ -66,7 +88,7 @@ public class ConsoleModelSelector
                 $"Select a model (1-{_cachedModels.Count}) or press Enter for default [{defaultName}]: ",
                 ConsoleColor.Yellow);
 
-            string? input = await ReadLineWithTimeoutAsync(TimeSpan.FromMinutes(5), cancellationToken);
+            string? input = await ReadLineWithTimeoutAsync(s_selectionTimeout, cancellationToken);
 
             if (string.IsNullOrWhiteSpace(input))
             {
@@ -82,46 +104,29 @@ public class ConsoleModelSelector
             }
 
             ConsoleSafe.WriteLineColored(
-                $"❌ Invalid selection. Choose a number between 1 and {_cachedModels.Count}.", ConsoleColor.Red);
+                $"❌ Invalid selection. Choose a number between 1 and {_cachedModels.Count}.",
+                ConsoleColor.Red);
         }
 
         return defaultName;
     }
 
-    private async Task LoadModelsWithSpinnerAsync(CancellationToken cancellationToken)
-    {
-        using CancellationTokenSource spinnerCts = new();
-        Task spinner = ShowLoadingSpinnerAsync(spinnerCts.Token);
+    public static IReadOnlyList<GeminiModel> FallbackModels() =>
+    [
+        new GeminiModel { Name = "models/gemini-2.5-flash", DisplayName = "Gemini 2.5 Flash", Description = "Fast and efficient (fallback)" },
+        new GeminiModel { Name = "models/gemini-2.5-pro", DisplayName = "Gemini 2.5 Pro", Description = "High capability (fallback)" },
+        new GeminiModel { Name = "models/gemini-2.0-flash", DisplayName = "Gemini 2.0 Flash", Description = "Balanced performance (fallback)" }
+    ];
 
-        try
-        {
-            await RefreshModelCacheAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to refresh model list; using fallback list");
-        }
-        finally
-        {
-            spinnerCts.Cancel();
-            try
-            {
-                await spinner;
-            }
-            catch (OperationCanceledException)
-            {
-                // expected
-            }
-            ConsoleSafe.ClearLine();
-        }
-    }
-
-    private async Task RefreshModelCacheAsync(CancellationToken cancellationToken)
+    private async Task LoadModelsAsync(CancellationToken cancellationToken)
     {
         if (_cachedModels.Count > 0)
         {
             return;
         }
+
+        using CancellationTokenSource spinnerCts = new();
+        Task spinner = Spinner.RunAsync("Fetching available models…", spinnerCts.Token);
 
         List<GeminiModel> models = [];
         try
@@ -130,57 +135,30 @@ public class ConsoleModelSelector
                 await _modelService.GetModelsByCapabilityAsync(ModelCapability.TextGeneration, cancellationToken);
             models = [.. fetched];
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            _logger.LogInformation("Model fetch cancelled; using fallback list");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not fetch models from API. Using fallback list.");
+            _logger.LogWarning(ex, "Could not fetch models from the API; using fallback list");
+        }
+        finally
+        {
+            await Spinner.StopAsync(spinnerCts, spinner);
         }
 
         if (models.Count == 0)
         {
-            models =
-            [
-                new GeminiModel { Name = "models/gemini-2.5-flash", DisplayName = "Gemini 2.5 Flash", Description = "Fast and efficient (fallback)" },
-                new GeminiModel { Name = "models/gemini-2.0-flash", DisplayName = "Gemini 2.0 Flash", Description = "Balanced performance (fallback)" },
-                new GeminiModel { Name = "models/gemini-1.5-pro", DisplayName = "Gemini 1.5 Pro", Description = "High capability (fallback)" }
-            ];
+            models = [.. FallbackModels()];
         }
 
         _cachedModels = GeminiModelRanking.ForInteractiveChat(models);
     }
 
-    private static async Task ShowLoadingSpinnerAsync(CancellationToken token)
-    {
-        if (Console.IsOutputRedirected)
-        {
-            return;
-        }
-
-        string[] frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-        int i = 0;
-        try
-        {
-            while (!token.IsCancellationRequested)
-            {
-                ConsoleSafe.SetColor(ConsoleColor.DarkCyan);
-                Console.Write($"\r{frames[i]} Fetching available models…");
-                ConsoleSafe.ResetColor();
-                i = (i + 1) % frames.Length;
-                await Task.Delay(100, token).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // expected
-        }
-    }
-
     private static async Task<string?> ReadLineWithTimeoutAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        Task<string?> readTask = Task.Run(Console.ReadLine);
+        Task<string?> readTask = Task.Run(Console.ReadLine, CancellationToken.None);
         Task timeoutTask = Task.Delay(timeout, cancellationToken);
 
         Task completed = await Task.WhenAny(readTask, timeoutTask).ConfigureAwait(false);
@@ -190,6 +168,7 @@ public class ConsoleModelSelector
             {
                 ConsoleSafe.WriteLineColored("\n⏰ Selection timed out — using default model.", ConsoleColor.Yellow);
             }
+
             return null;
         }
 

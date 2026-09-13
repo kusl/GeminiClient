@@ -3,8 +3,16 @@
     "GeminiClientConsole": {
       "commandName": "Project",
       "environmentVariables": {
-        "GeminiSettings:ApiKey": "YOUR_GEMINI_API_KEY_FROM_CONFIG",
-        "GeminiSettings:BaseUrl": "https://generativelanguage.googleapis.com/"
+        "DOTNET_ENVIRONMENT": "Development",
+        "GeminiSettings__ApiKey": "YOUR_GEMINI_API_KEY_HERE"
+      }
+    },
+    "GeminiClientConsole (mock API)": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development",
+        "GeminiSettings__ApiKey": "mock-key",
+        "GeminiSettings__BaseUrl": "http://localhost:5000/"
       }
     }
   }

@@ -4,12 +4,24 @@
 GET {{GeminiMockApi_HostAddress}}/v1beta/models
 Accept: application/json
 
+### OpenAPI document
+GET {{GeminiMockApi_HostAddress}}/openapi/v1.json
+Accept: application/json
+
 ### Generate content (normal)
 POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
 Content-Type: application/json
 
 {
   "contents": [ { "role": "user", "parts": [ { "text": "hello" } ] } ]
+}
+
+### Stream content (20 chunks, 50ms apart, 10 words each)
+POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:streamGenerateContent?alt=sse
+Content-Type: application/json
+
+{
+  "contents": [ { "role": "user", "parts": [ { "text": "20,50,10" } ] } ]
 }
 
 ### Simulate a 429 rate limit (with RetryInfo)
@@ -20,12 +32,28 @@ Content-Type: application/json
   "contents": [ { "role": "user", "parts": [ { "text": "simulate:429" } ] } ]
 }
 
+### Simulate a free-tier quota of zero
+POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
+Content-Type: application/json
+
+{
+  "contents": [ { "role": "user", "parts": [ { "text": "simulate:quota" } ] } ]
+}
+
 ### Simulate a 503 overload
 POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
 Content-Type: application/json
 
 {
   "contents": [ { "role": "user", "parts": [ { "text": "simulate:503" } ] } ]
+}
+
+### Simulate a blocked prompt
+POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
+Content-Type: application/json
+
+{
+  "contents": [ { "role": "user", "parts": [ { "text": "simulate:block" } ] } ]
 }
 
 ###

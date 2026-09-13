@@ -1,20 +1,13 @@
-// GeminiClientConsole/FileLoggerProvider.cs
 using System.Text;
+using GeminiClient;
 using Microsoft.Extensions.Logging;
 
 namespace GeminiClientConsole;
 
-/// <summary>
-/// An <see cref="ILoggerProvider"/> that writes framework/library log messages to a per-session
-/// diagnostics file instead of the console. This keeps the interactive console output clean — no
-/// stack traces or framework chatter interleaved with prompts — while preserving full diagnostics
-/// for bug reports. It owns its own writer, so it has no dependency on other services and cannot
-/// be affected by DI initialisation order.
-/// </summary>
 public sealed class FileLoggerProvider : ILoggerProvider
 {
     private readonly StreamWriter? _writer;
-    private readonly object _lock = new();
+    private readonly Lock _gate = new();
     private readonly LogLevel _minLevel;
     private bool _disposed;
 
@@ -23,16 +16,16 @@ public sealed class FileLoggerProvider : ILoggerProvider
     public FileLoggerProvider(string? directory = null, LogLevel minLevel = LogLevel.Information)
     {
         _minLevel = minLevel;
+
         try
         {
-            string dir = directory ?? ConversationLogger.GetDefaultLogDirectory();
-            Directory.CreateDirectory(dir);
-            FilePath = Path.Combine(dir, $"diagnostics_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
+            string target = directory ?? AppPaths.LogDirectory();
+            Directory.CreateDirectory(target);
+            FilePath = Path.Combine(target, $"diagnostics_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
             _writer = new StreamWriter(FilePath, append: true, Encoding.UTF8) { AutoFlush = true };
         }
         catch (Exception ex)
         {
-            // Never let logging setup take down the app; fall back to a no-op logger.
             Console.Error.WriteLine($"Warning: could not initialise diagnostics log: {ex.Message}");
             _writer = null;
             FilePath = null;
@@ -50,7 +43,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
             return;
         }
 
-        lock (_lock)
+        lock (_gate)
         {
             if (_disposed)
             {
@@ -61,16 +54,15 @@ public sealed class FileLoggerProvider : ILoggerProvider
             {
                 _writer.WriteLine(line);
             }
-            catch
+            catch (Exception)
             {
-                // Diagnostics logging must never throw into the app.
             }
         }
     }
 
     public void Dispose()
     {
-        lock (_lock)
+        lock (_gate)
         {
             if (_disposed)
             {
@@ -78,13 +70,13 @@ public sealed class FileLoggerProvider : ILoggerProvider
             }
 
             _disposed = true;
+
             try
             {
                 _writer?.Dispose();
             }
-            catch
+            catch (Exception)
             {
-                // ignore
             }
         }
     }
@@ -107,18 +99,18 @@ public sealed class FileLoggerProvider : ILoggerProvider
                 return;
             }
 
-            string message = formatter(state, exception);
-            StringBuilder sb = new();
-            sb.Append('[').Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append("] ");
-            sb.Append(logLevel.ToString().ToUpperInvariant()).Append(' ');
-            sb.Append(category).Append(" — ").Append(message);
+            StringBuilder builder = new();
+            builder.Append('[').Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append("] ");
+            builder.Append(logLevel.ToString().ToUpperInvariant()).Append(' ');
+            builder.Append(category).Append(" — ").Append(formatter(state, exception));
+
             if (exception is not null)
             {
-                sb.AppendLine();
-                sb.Append(exception);
+                builder.AppendLine();
+                builder.Append(exception);
             }
 
-            provider.Write(sb.ToString());
+            provider.Write(builder.ToString());
         }
     }
 }

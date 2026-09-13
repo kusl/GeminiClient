@@ -1,4 +1,3 @@
-// GeminiClient/GeminiErrorParser.cs
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -6,31 +5,20 @@ using GeminiClient.Models;
 
 namespace GeminiClient;
 
-/// <summary>
-/// Translates raw Gemini/Google HTTP error responses into a rich <see cref="GeminiApiException"/>.
-/// Deliberately free of I/O and logging so it can be unit-tested in isolation.
-/// </summary>
 public static class GeminiErrorParser
 {
-    /// <summary>Build a <see cref="GeminiApiException"/> from an HTTP status code and (optional) response body.</summary>
+    public const string QuotaZeroMarker = "limit: 0";
+
     public static GeminiApiException FromHttpResponse(HttpStatusCode statusCode, string? body, Exception? inner = null)
     {
         GeminiErrorBody? error = TryParseErrorBody(body);
-        string apiStatus = error?.Status ?? string.Empty;
+        string apiStatus = error?.Status?.Trim() ?? string.Empty;
         string serverMessage = error?.Message?.Trim() ?? string.Empty;
         TimeSpan? retryAfter = ExtractRetryDelay(error);
         bool quotaZero = IsQuotaZero(serverMessage);
         int code = (int)statusCode;
 
-        GeminiErrorKind kind = code switch
-        {
-            400 => GeminiErrorKind.BadRequest,
-            401 or 403 => GeminiErrorKind.Unauthorized,
-            429 => GeminiErrorKind.RateLimited,
-            503 => GeminiErrorKind.ServiceUnavailable,
-            >= 500 => GeminiErrorKind.ServerError,
-            _ => GeminiErrorKind.Unknown
-        };
+        GeminiErrorKind kind = MapKind(code);
 
         bool transient =
             kind is GeminiErrorKind.RateLimited or GeminiErrorKind.ServiceUnavailable or GeminiErrorKind.ServerError
@@ -48,6 +36,18 @@ public static class GeminiErrorParser
             quotaZero,
             inner);
     }
+
+    public static GeminiErrorKind MapKind(int statusCode) => statusCode switch
+    {
+        400 => GeminiErrorKind.BadRequest,
+        401 or 403 => GeminiErrorKind.Unauthorized,
+        404 => GeminiErrorKind.NotFound,
+        408 => GeminiErrorKind.Timeout,
+        429 => GeminiErrorKind.RateLimited,
+        503 => GeminiErrorKind.ServiceUnavailable,
+        >= 500 => GeminiErrorKind.ServerError,
+        _ => GeminiErrorKind.Unknown
+    };
 
     public static GeminiErrorBody? TryParseErrorBody(string? body)
     {
@@ -86,7 +86,6 @@ public static class GeminiErrorParser
         return null;
     }
 
-    /// <summary>Parses a protobuf-style duration such as <c>"42s"</c> or <c>"42.405s"</c> into a <see cref="TimeSpan"/>.</summary>
     public static TimeSpan? ParseDuration(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -100,20 +99,14 @@ public static class GeminiErrorParser
             trimmed = trimmed[..^1];
         }
 
-        if (double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) && seconds >= 0)
-        {
-            return TimeSpan.FromSeconds(seconds);
-        }
-
-        return null;
+        return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) && seconds >= 0
+            ? TimeSpan.FromSeconds(seconds)
+            : null;
     }
 
-    /// <summary>
-    /// Free-tier "not entitled" responses carry <c>limit: 0</c> in the human-readable message,
-    /// which means retrying is pointless and the user should switch models.
-    /// </summary>
     public static bool IsQuotaZero(string? serverMessage) =>
-        !string.IsNullOrEmpty(serverMessage) && serverMessage.Contains("limit: 0", StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrEmpty(serverMessage)
+        && serverMessage.Contains(QuotaZeroMarker, StringComparison.OrdinalIgnoreCase);
 
     private static string BuildUserMessage(
         GeminiErrorKind kind,
@@ -123,15 +116,15 @@ public static class GeminiErrorParser
         TimeSpan? retryAfter,
         bool quotaZero)
     {
-        string retryHint = retryAfter is { } d
-            ? $" You can retry in about {Math.Ceiling(d.TotalSeconds):0} second(s)."
+        string retryHint = retryAfter is { } delay
+            ? $" You can retry in about {Math.Ceiling(delay.TotalSeconds):0} second(s)."
             : string.Empty;
 
         return kind switch
         {
             GeminiErrorKind.RateLimited when quotaZero =>
-                "This model isn't available on your current API plan (free-tier limit is 0). " +
-                "Pick a different model with the 'model' command, or enable billing for this model.",
+                "This model isn't available on your current API plan (free-tier limit is 0). "
+                + "Pick a different model with the 'model' command, or enable billing for this model.",
             GeminiErrorKind.RateLimited =>
                 $"Rate limit reached for this model.{retryHint} You can also switch models with 'model'.",
             GeminiErrorKind.ServiceUnavailable =>
@@ -140,18 +133,16 @@ public static class GeminiErrorParser
                 $"The Gemini service reported a server error (HTTP {code}).{retryHint} This is usually temporary.",
             GeminiErrorKind.Unauthorized =>
                 $"Authentication failed (HTTP {code}). Check that your API key is valid and has access to this model.",
+            GeminiErrorKind.NotFound =>
+                $"The requested model or endpoint was not found (HTTP {code}). Use the 'model' command to pick an available model.",
+            GeminiErrorKind.Timeout =>
+                $"The Gemini service reported a request timeout (HTTP {code}).{retryHint}",
             GeminiErrorKind.BadRequest =>
-                "The request was rejected (HTTP 400)" +
-                (string.IsNullOrEmpty(serverMessage) ? "." : $": {Shorten(serverMessage)}"),
+                "The request was rejected (HTTP 400)"
+                + (string.IsNullOrEmpty(serverMessage) ? "." : $": {Formatting.Truncate(serverMessage, 300)}"),
             _ => string.IsNullOrEmpty(serverMessage)
                 ? $"The Gemini API returned an error (HTTP {code}{(string.IsNullOrEmpty(apiStatus) ? string.Empty : $", {apiStatus}")})."
-                : $"The Gemini API returned an error (HTTP {code}): {Shorten(serverMessage)}"
+                : $"The Gemini API returned an error (HTTP {code}): {Formatting.Truncate(serverMessage, 300)}"
         };
-    }
-
-    private static string Shorten(string message, int max = 300)
-    {
-        string oneLine = message.ReplaceLineEndings(" ").Trim();
-        return oneLine.Length <= max ? oneLine : oneLine[..max] + "…";
     }
 }

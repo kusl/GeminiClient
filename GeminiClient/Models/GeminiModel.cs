@@ -1,12 +1,13 @@
-﻿// GeminiClient/Models/GeminiModel.cs
 using System.Text.Json.Serialization;
 
 namespace GeminiClient.Models;
 
-public class GeminiModel
+public sealed class GeminiModel
 {
+    public const string NamePrefix = "models/";
+
     [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty; // Non-nullable with default
+    public string Name { get; set; } = string.Empty;
 
     [JsonPropertyName("displayName")]
     public string? DisplayName { get; set; }
@@ -32,21 +33,23 @@ public class GeminiModel
     [JsonPropertyName("topK")]
     public int? TopK { get; set; }
 
-    /// <summary>
-    /// Gets just the model identifier without the "models/" prefix.
-    /// </summary>
-    public string GetModelIdentifier()
-    {
-        if (string.IsNullOrWhiteSpace(Name))
-            return string.Empty;
+    public string GetModelIdentifier() => NormalizeIdentifier(Name);
 
-        return Name.StartsWith("models/")
-            ? Name.Substring(7)
-            : Name;
+    public static string NormalizeIdentifier(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = name.Trim();
+        return trimmed.StartsWith(NamePrefix, StringComparison.OrdinalIgnoreCase)
+            ? trimmed[NamePrefix.Length..]
+            : trimmed;
     }
 }
 
-public class ModelsListResponse
+public sealed class ModelsListResponse
 {
     [JsonPropertyName("models")]
     public List<GeminiModel>? Models { get; set; }

@@ -1,115 +1,156 @@
-// GeminiClient.Tests/SessionStatisticsTests.cs
 using GeminiClient;
 using Xunit;
 
 namespace GeminiClient.Tests;
 
-public class SessionStatisticsTests
+public sealed class SessionStatisticsTests
 {
-    private static RequestRecord Success(string model, double seconds, double? ttft = null) => new()
-    {
-        Model = model,
-        Streaming = ttft.HasValue,
-        Outcome = RequestOutcome.Success,
-        Elapsed = TimeSpan.FromSeconds(seconds),
-        TimeToFirstToken = ttft.HasValue ? TimeSpan.FromSeconds(ttft.Value) : null,
-        ResponseLength = 100
-    };
-
-    private static RequestRecord Failure(string model, double seconds, string category) => new()
-    {
-        Model = model,
-        Streaming = false,
-        Outcome = RequestOutcome.Failed,
-        Elapsed = TimeSpan.FromSeconds(seconds),
-        ErrorCategory = category
-    };
+    private static RequestRecord Record(
+        RequestOutcome outcome,
+        double seconds = 1,
+        string model = "gemini-2.5-flash",
+        int responseLength = 0,
+        int promptLength = 0,
+        double? firstToken = null,
+        string? errorCategory = null) =>
+        new()
+        {
+            Model = model,
+            Streaming = false,
+            Outcome = outcome,
+            Elapsed = TimeSpan.FromSeconds(seconds),
+            TimeToFirstToken = firstToken is null ? null : TimeSpan.FromSeconds(firstToken.Value),
+            ResponseLength = responseLength,
+            PromptLength = promptLength,
+            ErrorCategory = errorCategory
+        };
 
     [Fact]
-    public void Counts_IncludeFailuresAndCancellations()
+    public void EmptySession_ReportsNoActivity()
     {
         SessionStatistics stats = new();
-        stats.Record(Success("m", 2));
-        stats.Record(Failure("m", 1, "RateLimited"));
-        stats.Record(new RequestRecord { Model = "m", Streaming = false, Outcome = RequestOutcome.Cancelled, Elapsed = TimeSpan.FromSeconds(3) });
 
-        Assert.Equal(3, stats.TotalAttempts);
-        Assert.Equal(1, stats.SuccessCount);
+        Assert.Equal(0, stats.TotalAttempts);
+        Assert.Equal(0d, stats.SuccessRate);
+        Assert.Equal(0L, stats.TotalResponseCharacters);
+        Assert.Null(stats.AverageSuccessTime);
+        Assert.Null(stats.FastestSuccessTime);
+        Assert.Null(stats.SlowestSuccessTime);
+        Assert.Null(stats.AverageFailureTime);
+        Assert.Null(stats.AverageTimeToFirstToken);
+        Assert.Equal(TimeSpan.Zero, stats.SessionDuration);
+        Assert.Empty(stats.FailureCategories);
+        Assert.Empty(stats.ModelUsage);
+    }
+
+    [Fact]
+    public void Record_RejectsNull() =>
+        Assert.Throws<ArgumentNullException>(() => new SessionStatistics().Record(null!));
+
+    [Fact]
+    public void Counts_AreTrackedPerOutcome()
+    {
+        SessionStatistics stats = new();
+        stats.Record(Record(RequestOutcome.Success));
+        stats.Record(Record(RequestOutcome.Success));
+        stats.Record(Record(RequestOutcome.Failed));
+        stats.Record(Record(RequestOutcome.Cancelled));
+        stats.Record(Record(RequestOutcome.Empty));
+
+        Assert.Equal(5, stats.TotalAttempts);
+        Assert.Equal(2, stats.SuccessCount);
         Assert.Equal(1, stats.FailureCount);
         Assert.Equal(1, stats.CancelledCount);
+        Assert.Equal(1, stats.EmptyCount);
+        Assert.Equal(0.4d, stats.SuccessRate, 6);
+        Assert.Equal(5, stats.Records.Count);
     }
 
     [Fact]
-    public void AverageFailureTime_IsComputedFromFailuresOnly()
+    public void CharacterTotals_CountSuccessfulResponsesAndAllPrompts()
     {
         SessionStatistics stats = new();
-        stats.Record(Success("m", 10));            // must not affect failure timing
-        stats.Record(Failure("m", 2, "ServerError"));
-        stats.Record(Failure("m", 4, "ServerError"));
+        stats.Record(Record(RequestOutcome.Success, responseLength: 100, promptLength: 10));
+        stats.Record(Record(RequestOutcome.Failed, responseLength: 999, promptLength: 5));
 
-        Assert.NotNull(stats.AverageFailureTime);
-        Assert.Equal(3, stats.AverageFailureTime!.Value.TotalSeconds, precision: 3);
+        Assert.Equal(100L, stats.TotalResponseCharacters);
+        Assert.Equal(15L, stats.TotalPromptCharacters);
     }
 
     [Fact]
-    public void SuccessRate_IsFractionOfAttempts()
+    public void SuccessTimings_UseOnlySuccessfulAttempts()
     {
         SessionStatistics stats = new();
-        stats.Record(Success("m", 1));
-        stats.Record(Success("m", 1));
-        stats.Record(Failure("m", 1, "Network"));
-        stats.Record(Failure("m", 1, "Network"));
+        stats.Record(Record(RequestOutcome.Success, seconds: 2));
+        stats.Record(Record(RequestOutcome.Success, seconds: 4));
+        stats.Record(Record(RequestOutcome.Failed, seconds: 30));
 
-        Assert.Equal(0.5, stats.SuccessRate, precision: 3);
+        Assert.Equal(TimeSpan.FromSeconds(3), stats.AverageSuccessTime!.Value);
+        Assert.Equal(TimeSpan.FromSeconds(2), stats.FastestSuccessTime!.Value);
+        Assert.Equal(TimeSpan.FromSeconds(4), stats.SlowestSuccessTime!.Value);
+        Assert.Equal(TimeSpan.FromSeconds(30), stats.AverageFailureTime!.Value);
     }
 
     [Fact]
-    public void AverageTimeToFirstToken_UsesOnlySuccessfulStreamingRecords()
+    public void AverageTimeToFirstToken_IgnoresMissingAndFailedSamples()
     {
         SessionStatistics stats = new();
-        stats.Record(Success("m", 5, ttft: 1));
-        stats.Record(Success("m", 5, ttft: 3));
-        stats.Record(Failure("m", 1, "Timeout"));
+        stats.Record(Record(RequestOutcome.Success, firstToken: 1));
+        stats.Record(Record(RequestOutcome.Success, firstToken: 3));
+        stats.Record(Record(RequestOutcome.Success));
+        stats.Record(Record(RequestOutcome.Failed, firstToken: 100));
 
-        Assert.NotNull(stats.AverageTimeToFirstToken);
-        Assert.Equal(2, stats.AverageTimeToFirstToken!.Value.TotalSeconds, precision: 3);
+        Assert.Equal(TimeSpan.FromSeconds(2), stats.AverageTimeToFirstToken!.Value);
     }
 
     [Fact]
-    public void FailureCategories_AreGroupedAndCounted()
+    public void FailureCategories_GroupOnlyFailuresWithACategory()
     {
         SessionStatistics stats = new();
-        stats.Record(Failure("m", 1, "RateLimited"));
-        stats.Record(Failure("m", 1, "RateLimited"));
-        stats.Record(Failure("m", 1, "ServiceUnavailable"));
+        stats.Record(Record(RequestOutcome.Failed, errorCategory: "RateLimited"));
+        stats.Record(Record(RequestOutcome.Failed, errorCategory: "RateLimited"));
+        stats.Record(Record(RequestOutcome.Failed, errorCategory: "Network"));
+        stats.Record(Record(RequestOutcome.Failed));
+        stats.Record(Record(RequestOutcome.Cancelled, errorCategory: "Cancelled"));
 
+        Assert.Equal(2, stats.FailureCategories.Count);
         Assert.Equal(2, stats.FailureCategories["RateLimited"]);
-        Assert.Equal(1, stats.FailureCategories["ServiceUnavailable"]);
+        Assert.Equal(1, stats.FailureCategories["Network"]);
     }
 
     [Fact]
-    public void ModelUsage_TracksPerModelAttemptsAndSuccesses()
+    public void ModelUsage_IsOrderedByAttemptsThenName()
     {
         SessionStatistics stats = new();
-        stats.Record(Success("flash", 1));
-        stats.Record(Failure("flash", 1, "Network"));
-        stats.Record(Success("pro", 2));
+        stats.Record(Record(RequestOutcome.Success, model: "gemini-2.5-flash", seconds: 2));
+        stats.Record(Record(RequestOutcome.Failed, model: "gemini-2.5-flash", seconds: 6));
+        stats.Record(Record(RequestOutcome.Success, model: "alpha", seconds: 5));
 
-        ModelUsage flash = Assert.Single(stats.ModelUsage, u => u.Model == "flash");
-        Assert.Equal(2, flash.Attempts);
-        Assert.Equal(1, flash.Successes);
+        IReadOnlyList<ModelUsage> usage = stats.ModelUsage;
+
+        Assert.Equal(2, usage.Count);
+        Assert.Equal("gemini-2.5-flash", usage[0].Model);
+        Assert.Equal(2, usage[0].Attempts);
+        Assert.Equal(1, usage[0].Successes);
+        Assert.Equal(TimeSpan.FromSeconds(2), usage[0].AverageSuccessTime!.Value);
+        Assert.Equal("alpha", usage[1].Model);
     }
 
     [Fact]
-    public void FastestAndSlowest_ConsiderSuccessesOnly()
+    public void ModelUsage_ReportsNullAverageWhenNoSuccesses()
     {
         SessionStatistics stats = new();
-        stats.Record(Success("m", 5));
-        stats.Record(Success("m", 1));
-        stats.Record(Success("m", 3));
-        stats.Record(Failure("m", 100, "ServerError")); // ignored for success timings
+        stats.Record(Record(RequestOutcome.Failed, model: "gemini-2.5-pro"));
 
-        Assert.Equal(1, stats.FastestSuccessTime!.Value.TotalSeconds, precision: 3);
-        Assert.Equal(5, stats.SlowestSuccessTime!.Value.TotalSeconds, precision: 3);
+        Assert.Null(Assert.Single(stats.ModelUsage).AverageSuccessTime);
+    }
+
+    [Fact]
+    public void SessionDuration_GrowsFromFirstRecord()
+    {
+        SessionStatistics stats = new();
+        stats.Record(Record(RequestOutcome.Success));
+
+        Assert.True(stats.SessionDuration >= TimeSpan.Zero);
     }
 }

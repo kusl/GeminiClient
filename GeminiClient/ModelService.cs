@@ -1,4 +1,3 @@
-﻿// GeminiClient/ModelService.cs (Updated for trim-safe serialization)
 using System.Text.Json;
 using GeminiClient.Models;
 using Microsoft.Extensions.Caching.Memory;
@@ -7,94 +6,102 @@ using Microsoft.Extensions.Options;
 
 namespace GeminiClient;
 
-public class ModelService(
-    HttpClient httpClient,
-    IOptions<GeminiApiOptions> options,
-    ILogger<ModelService> logger,
-    IMemoryCache cache) : IModelService
+public sealed class ModelService : IModelService
 {
-    private readonly HttpClient _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-    private readonly GeminiApiOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
-    private readonly ILogger<ModelService> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly IMemoryCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
-    private const string CacheKey = "gemini_models_list";
-    private readonly TimeSpan _cacheExpiration = TimeSpan.FromHours(1);
+    public const string CacheKey = "gemini.models.list";
+
+    private static readonly TimeSpan s_cacheExpiration = TimeSpan.FromHours(1);
+
+    private readonly HttpClient _httpClient;
+    private readonly GeminiApiOptions _options;
+    private readonly ILogger<ModelService> _logger;
+    private readonly IMemoryCache _cache;
+
+    public ModelService(
+        HttpClient httpClient,
+        IOptions<GeminiApiOptions> options,
+        ILogger<ModelService> logger,
+        IMemoryCache cache)
+    {
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+    }
 
     public async Task<IReadOnlyList<GeminiModel>> GetAvailableModelsAsync(CancellationToken cancellationToken = default)
     {
-        // Check cache first
-        if (_cache.TryGetValue<List<GeminiModel>>(CacheKey, out List<GeminiModel>? cachedModels) && cachedModels != null)
+        if (_cache.TryGetValue(CacheKey, out List<GeminiModel>? cached) && cached is not null)
         {
-            _logger.LogDebug("Returning cached models list");
-            return cachedModels.AsReadOnly();
+            _logger.LogDebug("Returning {Count} cached model(s)", cached.Count);
+            return cached.AsReadOnly();
         }
 
+        Uri requestUri = BuildModelsUri();
+        _logger.LogInformation("Fetching model list from the Gemini API");
+
+        HttpResponseMessage response;
         try
         {
-            string requestUrl = $"{_options.BaseUrl?.TrimEnd('/')}/v1beta/models?key={_options.ApiKey}";
-
-            _logger.LogInformation("Fetching models list from Gemini API");
-
-            HttpResponseMessage response = await _httpClient.GetAsync(requestUrl, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            // Trim-safe deserialization using source-generated context
-            string responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
-            ModelsListResponse? modelsResponse = JsonSerializer.Deserialize(responseJson, GeminiJsonContext.Default.ModelsListResponse);
-
-            List<GeminiModel> models = modelsResponse?.Models ?? [];
-
-            // Cache the results
-            _cache.Set(CacheKey, models, _cacheExpiration);
-
-            _logger.LogInformation("Successfully fetched {Count} models", models.Count);
-
-            return models.AsReadOnly();
+            response = await _httpClient.GetAsync(requestUri, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogError(ex, "Failed to fetch models from Gemini API");
-            throw new GeminiApiException("Failed to retrieve available models", ex);
+            throw new GeminiApiException(
+                "Could not reach the Gemini API to list models. Check your internet connection.",
+                GeminiErrorKind.Network,
+                isTransient: true,
+                innerException: ex);
         }
-        catch (JsonException ex)
+
+        using (response)
         {
-            _logger.LogError(ex, "Failed to deserialize models response");
-            throw new GeminiApiException("Invalid response format from models API", ex);
+            string body = await ReadBodyAsync(response, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw GeminiErrorParser.FromHttpResponse(response.StatusCode, body);
+            }
+
+            ModelsListResponse? parsed;
+            try
+            {
+                parsed = JsonSerializer.Deserialize(body, GeminiJsonContext.Default.ModelsListResponse);
+            }
+            catch (JsonException ex)
+            {
+                throw new GeminiApiException(
+                    "The model list could not be parsed.",
+                    GeminiErrorKind.InvalidResponse,
+                    innerException: ex);
+            }
+
+            List<GeminiModel> models = parsed?.Models ?? [];
+            _cache.Set(CacheKey, models, s_cacheExpiration);
+            _logger.LogInformation("Fetched {Count} model(s)", models.Count);
+
+            return models.AsReadOnly();
         }
     }
-
-    // ... rest of ModelService implementation remains the same ...
 
     public async Task<IReadOnlyList<GeminiModel>> GetModelsByCapabilityAsync(
         ModelCapability capability,
         CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<GeminiModel> allModels = await GetAvailableModelsAsync(cancellationToken);
+        string method = GeminiModelRanking.MethodFor(capability);
+        IReadOnlyList<GeminiModel> all = await GetAvailableModelsAsync(cancellationToken);
 
-        string capabilityString = capability switch
-        {
-            ModelCapability.TextGeneration => "generateContent",
-            ModelCapability.CodeGeneration => "generateCode",
-            ModelCapability.ChatCompletion => "generateContent",
-            _ => throw new ArgumentException($"Unknown capability: {capability}")
-        };
-
-        return allModels
-            .Where(m => m.SupportedGenerationMethods?.Contains(capabilityString) == true)
-            .ToList()
-            .AsReadOnly();
+        return [.. all.Where(m => m.SupportedGenerationMethods?.Contains(method, StringComparer.OrdinalIgnoreCase) == true)];
     }
 
     public async Task<GeminiModel?> GetModelAsync(string modelName, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(modelName))
-            throw new ArgumentException("Model name cannot be empty", nameof(modelName));
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
 
+        string wanted = GeminiModel.NormalizeIdentifier(modelName);
         IReadOnlyList<GeminiModel> models = await GetAvailableModelsAsync(cancellationToken);
 
-        return models.FirstOrDefault(m =>
-            m.Name?.EndsWith(modelName, StringComparison.OrdinalIgnoreCase) == true ||
-            m.Name?.Equals($"models/{modelName}", StringComparison.OrdinalIgnoreCase) == true);
+        return models.FirstOrDefault(m => string.Equals(m.GetModelIdentifier(), wanted, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<GeminiModel?> GetRecommendedModelAsync(
@@ -102,68 +109,25 @@ public class ModelService(
         CancellationToken cancellationToken = default)
     {
         IReadOnlyList<GeminiModel> models = await GetAvailableModelsAsync(cancellationToken);
+        return GeminiModelRanking.Recommend(models, criteria);
+    }
 
-        if (!models.Any())
-            return null;
+    private Uri BuildModelsUri()
+    {
+        string baseUrl = (_options.BaseUrl ?? GeminiApiOptions.DefaultBaseUrl).TrimEnd('/');
+        string key = Uri.EscapeDataString(_options.ApiKey ?? string.Empty);
+        return new Uri($"{baseUrl}/v1beta/models?key={key}", UriKind.Absolute);
+    }
 
-        criteria ??= ModelSelectionCriteria.Default;
-
-        // Filter out models with null names first (they're unusable)
-        IEnumerable<GeminiModel> filtered = models.Where(m => !string.IsNullOrWhiteSpace(m.Name));
-
-        // Filter out known problematic models
-        string[] problematicModels = ["learnlm", "experimental", "preview"];
-        if (criteria.PreferStable)
+    private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
         {
-            filtered = filtered.Where(m =>
-                !problematicModels.Any(p => m.Name!.Contains(p, StringComparison.OrdinalIgnoreCase)));
+            return await response.Content.ReadAsStringAsync(cancellationToken);
         }
-
-        // Apply filters based on criteria
-        if (criteria.RequiredCapability.HasValue)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            IReadOnlyList<GeminiModel> capableModels = await GetModelsByCapabilityAsync(criteria.RequiredCapability.Value, cancellationToken);
-            var capableModelNames = new HashSet<string>(capableModels.Select(m => m.Name).Where(n => n != null)!);
-            filtered = filtered.Where(m => capableModelNames.Contains(m.Name!));
+            return string.Empty;
         }
-
-        if (criteria.MinInputTokens.HasValue)
-        {
-            filtered = filtered.Where(m => m.InputTokenLimit >= criteria.MinInputTokens.Value);
-        }
-
-        if (criteria.MinOutputTokens.HasValue)
-        {
-            filtered = filtered.Where(m => m.OutputTokenLimit >= criteria.MinOutputTokens.Value);
-        }
-
-        // Prioritize based on preference (Name is guaranteed non-null here due to initial filter)
-        return criteria.Preference switch
-        {
-            ModelPreference.Fastest => filtered
-                .Where(m => m.Name!.Contains("flash", StringComparison.OrdinalIgnoreCase))
-                .Where(m => !m.Name!.Contains("preview", StringComparison.OrdinalIgnoreCase) &&
-                           !m.Name!.Contains("experimental", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(m => m.Name!.Contains("2.5", StringComparison.OrdinalIgnoreCase))
-                .ThenByDescending(m => m.Name!.Contains("2.0", StringComparison.OrdinalIgnoreCase))
-                .FirstOrDefault() ?? filtered.FirstOrDefault(),
-
-            ModelPreference.MostCapable => filtered
-                .Where(m => m.Name!.Contains("pro", StringComparison.OrdinalIgnoreCase) ||
-                           m.Name!.Contains("ultra", StringComparison.OrdinalIgnoreCase))
-                .Where(m => !m.Name!.Contains("preview", StringComparison.OrdinalIgnoreCase) &&
-                           !m.Name!.Contains("experimental", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(m => m.InputTokenLimit)
-                .FirstOrDefault() ?? filtered.FirstOrDefault(),
-
-            ModelPreference.Balanced => filtered
-                .Where(m => !m.Name!.Contains("preview", StringComparison.OrdinalIgnoreCase) &&
-                           !m.Name!.Contains("experimental", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(m => m.Name!.Contains("flash", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-                .ThenByDescending(m => m.Name)
-                .FirstOrDefault() ?? filtered.FirstOrDefault(),
-
-            _ => filtered.FirstOrDefault()
-        };
     }
 }

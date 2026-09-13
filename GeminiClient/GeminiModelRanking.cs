@@ -1,16 +1,12 @@
-// GeminiClient/GeminiModelRanking.cs
 using GeminiClient.Models;
 
 namespace GeminiClient;
 
-/// <summary>
-/// Heuristics for ordering models for an interactive text chat. Pure and deterministic so it can
-/// be unit-tested. The goal is to surface stable, general-purpose text models first and push
-/// specialised/preview variants (image, audio, TTS, robotics, embeddings, previews) down, because
-/// they are poor defaults for a text chat and are frequently unavailable on the free tier.
-/// </summary>
 public static class GeminiModelRanking
 {
+    public const string GenerateContentMethod = "generateContent";
+    public const string PredictMethod = "predict";
+
     private static readonly string[] s_specialisedMarkers =
     [
         "image", "vision", "tts", "audio", "speech", "embedding", "aqa",
@@ -32,50 +28,111 @@ public static class GeminiModelRanking
 
     public static bool IsUnstable(string identifier) => ContainsAny(identifier, s_unstableMarkers);
 
+    public static bool IsFast(string identifier) =>
+        identifier.Contains("flash", StringComparison.OrdinalIgnoreCase)
+        || identifier.Contains("lite", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsHighCapability(string identifier) =>
+        identifier.Contains("pro", StringComparison.OrdinalIgnoreCase)
+        || identifier.Contains("ultra", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsGeneralPurposeText(string identifier) =>
         !IsSpecialised(identifier)
         && (identifier.Contains("gemini", StringComparison.OrdinalIgnoreCase)
             || identifier.Contains("gemma", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Orders the supplied models best-first for interactive text chat.</summary>
-    public static IReadOnlyList<GeminiModel> ForInteractiveChat(IEnumerable<GeminiModel> models) =>
-        models
-            .Where(m => !string.IsNullOrWhiteSpace(m.Name))
-            .OrderByDescending(m => IsGeneralPurposeText(m.GetModelIdentifier())) // gemini/gemma text first
-            .ThenBy(m => IsSpecialised(m.GetModelIdentifier()))                    // specialised last
-            .ThenBy(m => IsUnstable(m.GetModelIdentifier()))                       // stable before preview
-            .ThenByDescending(m => Score(m.GetModelIdentifier()))                  // prefer flash, then newer
-            .ThenByDescending(m => m.GetModelIdentifier(), StringComparer.OrdinalIgnoreCase)
-            .ToList();
+    public static string MethodFor(ModelCapability capability) => capability switch
+    {
+        ModelCapability.TextGeneration => GenerateContentMethod,
+        ModelCapability.ChatCompletion => GenerateContentMethod,
+        ModelCapability.CodeGeneration => GenerateContentMethod,
+        ModelCapability.ImageGeneration => PredictMethod,
+        _ => throw new ArgumentOutOfRangeException(nameof(capability), capability, "Unknown model capability.")
+    };
 
-    /// <summary>Picks the best default model identifier (without the "models/" prefix), or null when none.</summary>
+    public static bool Supports(GeminiModel model, ModelCapability capability) =>
+        model.SupportedGenerationMethods?.Contains(MethodFor(capability), StringComparer.OrdinalIgnoreCase) == true;
+
+    public static IReadOnlyList<GeminiModel> ForInteractiveChat(IEnumerable<GeminiModel> models) =>
+        [.. models
+            .Where(m => !string.IsNullOrWhiteSpace(m.Name))
+            .OrderByDescending(m => IsGeneralPurposeText(m.GetModelIdentifier()))
+            .ThenBy(m => IsSpecialised(m.GetModelIdentifier()))
+            .ThenBy(m => IsUnstable(m.GetModelIdentifier()))
+            .ThenByDescending(m => Score(m.GetModelIdentifier()))
+            .ThenByDescending(m => m.GetModelIdentifier(), StringComparer.OrdinalIgnoreCase)];
+
     public static string? RecommendDefault(IEnumerable<GeminiModel> models) =>
         ForInteractiveChat(models).FirstOrDefault()?.GetModelIdentifier();
 
-    private static int Score(string id)
+    public static GeminiModel? Recommend(IEnumerable<GeminiModel> models, ModelSelectionCriteria? criteria = null)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+        criteria ??= ModelSelectionCriteria.Default;
+
+        IEnumerable<GeminiModel> candidates = models.Where(m => !string.IsNullOrWhiteSpace(m.Name));
+
+        if (criteria.RequiredCapability is { } capability)
+        {
+            candidates = candidates.Where(m => Supports(m, capability));
+        }
+
+        if (criteria.PreferStable)
+        {
+            candidates = candidates.Where(m => !IsUnstable(m.GetModelIdentifier()));
+        }
+
+        if (criteria.MinInputTokens is { } minimumInput)
+        {
+            candidates = candidates.Where(m => m.InputTokenLimit >= minimumInput);
+        }
+
+        if (criteria.MinOutputTokens is { } minimumOutput)
+        {
+            candidates = candidates.Where(m => m.OutputTokenLimit >= minimumOutput);
+        }
+
+        List<GeminiModel> eligible = [.. candidates];
+        if (eligible.Count == 0)
+        {
+            return null;
+        }
+
+        return criteria.Preference switch
+        {
+            ModelPreference.MostCapable => MostCapable(eligible),
+            ModelPreference.Fastest => Fastest(eligible),
+            _ => ForInteractiveChat(eligible).FirstOrDefault()
+        };
+    }
+
+    public static int Score(string identifier)
     {
         int score = 0;
-        if (id.Contains("flash", StringComparison.OrdinalIgnoreCase))
+
+        if (identifier.Contains("flash", StringComparison.OrdinalIgnoreCase))
         {
-            score += 100; // fast + cheap => sensible default
+            score += 100;
         }
-        if (id.Contains("pro", StringComparison.OrdinalIgnoreCase))
+
+        if (identifier.Contains("pro", StringComparison.OrdinalIgnoreCase))
         {
             score += 20;
         }
-        if (id.Contains("lite", StringComparison.OrdinalIgnoreCase))
+
+        if (identifier.Contains("lite", StringComparison.OrdinalIgnoreCase))
         {
             score -= 10;
         }
 
-        return score + VersionScore(id);
+        return score + VersionScore(identifier);
     }
 
-    private static int VersionScore(string id)
+    public static int VersionScore(string identifier)
     {
         foreach ((string token, int weight) in s_versionWeights)
         {
-            if (id.Contains(token, StringComparison.OrdinalIgnoreCase))
+            if (identifier.Contains(token, StringComparison.OrdinalIgnoreCase))
             {
                 return weight;
             }
@@ -84,11 +141,29 @@ public static class GeminiModelRanking
         return 0;
     }
 
-    private static bool ContainsAny(string id, string[] markers)
+    private static GeminiModel? MostCapable(List<GeminiModel> eligible)
+    {
+        List<GeminiModel> capable = [.. eligible.Where(m => IsHighCapability(m.GetModelIdentifier()))];
+        List<GeminiModel> pool = capable.Count > 0 ? capable : eligible;
+
+        return pool
+            .OrderByDescending(m => m.InputTokenLimit ?? 0)
+            .ThenByDescending(m => VersionScore(m.GetModelIdentifier()))
+            .ThenByDescending(m => m.GetModelIdentifier(), StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+    }
+
+    private static GeminiModel? Fastest(List<GeminiModel> eligible)
+    {
+        List<GeminiModel> fast = [.. eligible.Where(m => IsFast(m.GetModelIdentifier()))];
+        return ForInteractiveChat(fast.Count > 0 ? fast : eligible).FirstOrDefault();
+    }
+
+    private static bool ContainsAny(string identifier, string[] markers)
     {
         foreach (string marker in markers)
         {
-            if (id.Contains(marker, StringComparison.OrdinalIgnoreCase))
+            if (identifier.Contains(marker, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
