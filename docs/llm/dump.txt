@@ -7,7 +7,7 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-09-13T06:13:04-04:00
+  Generated at   : 2026-09-13T06:19:58-04:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
@@ -17,9 +17,9 @@ REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : 3ee74cf875d22b9f792f6150f457c71e1a1fbe4e
-  Commit (short) : 3ee74cf
-  Commit date    : 2026-09-13 06:12:44 -0400
+  Commit (full)  : 68745613cf57ba797db86677d6d63a1b9dc581ca
+  Commit (short) : 6874561
+  Commit date    : 2026-09-13 06:13:56 -0400
   Commit message : run scripts
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 88
@@ -4545,15 +4545,15 @@ public sealed class SseEventReaderTests
   File name:             TestDoubles.cs
   Relative path:         GeminiClient.Tests/TestDoubles.cs
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/TestDoubles.cs
-  Size:                  5.4 KiB (5576 bytes)
-  Last modified:         2026-09-13 06:12:55.125893885 -0400
+  Size:                  5.4 KiB (5575 bytes)
+  Last modified:         2026-09-13 06:19:31.194779172 -0400
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 63639770
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               02cc3253b2da25ad9d8f68a78e4ac67e8d90202277a7bd194f4d8c4f54ee53b8
-  Last git commit:       b7841ef 2026-09-13 06:09:22 -0400 add output
+  SHA-256:               744fc9e59cf70081ae75d7e9c6274d11d776617e425364721fcf76a9684a2ebc
+  Last git commit:       6874561 2026-09-13 06:13:56 -0400 run scripts
 
 --- CONTENT ---
 using System.Net;
@@ -4695,7 +4695,7 @@ internal static class Responses
         """{"error":{"code":404,"message":"Model not found.","status":"NOT_FOUND"}}""";
 
     public static string Text(string text, string finishReason = "STOP") =>
-        $$$"""
+        $$"""
         {"candidates":[{"content":{"role":"model","parts":[{"text":"{{text}}"}]},"finishReason":"{{finishReason}}","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":20,"totalTokenCount":30}}
         """;
 
@@ -10924,9 +10924,9 @@ echo "Run the client by typing: $SYMLINK_NAME"
 # DUMP SUMMARY
 ################################################################################
   Files dumped   : 88
-  Total size     : 304.8 KiB (312093 bytes)
+  Total size     : 304.8 KiB (312092 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-09-13T06:13:07-04:00
+  Completed at   : 2026-09-13T06:20:01-04:00
 ################################################################################
 # END OF DUMP
 ################################################################################

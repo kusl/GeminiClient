@@ -137,7 +137,7 @@ internal static class Responses
         """{"error":{"code":404,"message":"Model not found.","status":"NOT_FOUND"}}""";
 
     public static string Text(string text, string finishReason = "STOP") =>
-        $$$"""
+        $$"""
         {"candidates":[{"content":{"role":"model","parts":[{"text":"{{text}}"}]},"finishReason":"{{finishReason}}","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":20,"totalTokenCount":30}}
         """;
 

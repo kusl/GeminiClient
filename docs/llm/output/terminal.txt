@@ -1,37 +1,37 @@
 kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
 
-real	0m7.837s
-user	0m14.422s
-sys	0m1.102s
+real	0m8.120s
+user	0m14.812s
+sys	0m1.086s
 
-real	0m2.717s
-user	0m1.413s
-sys	0m1.523s
+real	0m2.776s
+user	0m1.394s
+sys	0m1.599s
 Restore complete (0.5s)
   GeminiMockApi net10.0 failed with 7 error(s) (0.4s)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(43,21): error CS0234: The type or namespace name 'OpenApi' does not exist in the namespace 'Microsoft' (are you missing an assembly reference?)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(344,36): error CS0246: The type or namespace name 'OpenApiOperation' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(510,36): error CS0246: The type or namespace name 'OpenApiSchema' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(508,46): error CS0012: The type 'OpenApiSchema' is defined in an assembly that is not referenced. You must add a reference to assembly 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'.
+    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(344,36): error CS0246: The type or namespace name 'OpenApiOperation' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(483,64): error CS0246: The type or namespace name 'IOpenApiParameter' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(483,24): error CS0246: The type or namespace name 'OpenApiParameter' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(342,49): error CS0012: The type 'OpenApiOperation' is defined in an assembly that is not referenced. You must add a reference to assembly 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'.
   GeminiClient net10.0 succeeded (0.5s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
-  GeminiClientConsole net10.0 succeeded (0.4s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
+  GeminiClientConsole net10.0 succeeded (0.3s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
   GeminiClient.Tests net10.0 failed with 1 error(s) (0.2s)
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/TestDoubles.cs(141,213): error CS9007: The interpolated raw string literal does not start with enough '$' characters to allow this many consecutive closing braces as content.
 
-Build failed with 8 error(s) in 1.7s
+Build failed with 8 error(s) in 1.6s
 
-real	0m1.829s
-user	0m1.399s
-sys	0m0.312s
+real	0m1.760s
+user	0m1.388s
+sys	0m0.331s
 /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/TestDoubles.cs(141,213): error CS9007: The interpolated raw string literal does not start with enough '$' characters to allow this many consecutive closing braces as content.
 Get projects properties with MSBuild didn't execute properly with exit code: 1.
 
-real	0m1.174s
-user	0m1.201s
-sys	0m0.285s
+real	0m1.170s
+user	0m1.199s
+sys	0m0.295s
 Restore complete (0.5s)
 
 Build succeeded in 0.6s
@@ -69,9 +69,9 @@ Project 'GeminiMockApi' has the following package references
 
 (A) : Auto-referenced package.
 
-real	0m1.620s
-user	0m1.629s
-sys	0m0.355s
+real	0m1.655s
+user	0m1.623s
+sys	0m0.405s
 Restore complete (0.5s)
 
 Build succeeded in 0.6s
@@ -84,142 +84,10 @@ The given project `GeminiClient` has no updates given the current sources.
 The given project `GeminiClientConsole` has no updates given the current sources.
 The given project `GeminiMockApi` has no updates given the current sources.
 
-real	0m2.067s
-user	0m2.059s
-sys	0m0.397s
-kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
-
-real	0m7.032s
-user	0m13.362s
-sys	0m0.971s
-
-real	0m2.740s
-user	0m1.374s
-sys	0m1.583s
-Restore complete (0.5s)
-  GeminiMockApi net10.0 failed with 7 error(s) (0.2s)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(43,21): error CS0234: The type or namespace name 'OpenApi' does not exist in the namespace 'Microsoft' (are you missing an assembly reference?)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(510,36): error CS0246: The type or namespace name 'OpenApiSchema' could not be found (are you missing a using directive or an assembly reference?)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(344,36): error CS0246: The type or namespace name 'OpenApiOperation' could not be found (are you missing a using directive or an assembly reference?)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(508,46): error CS0012: The type 'OpenApiSchema' is defined in an assembly that is not referenced. You must add a reference to assembly 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'.
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(483,64): error CS0246: The type or namespace name 'IOpenApiParameter' could not be found (are you missing a using directive or an assembly reference?)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(483,24): error CS0246: The type or namespace name 'OpenApiParameter' could not be found (are you missing a using directive or an assembly reference?)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(342,49): error CS0012: The type 'OpenApiOperation' is defined in an assembly that is not referenced. You must add a reference to assembly 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'.
-  GeminiClient net10.0 succeeded (0.3s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
-  GeminiClientConsole net10.0 succeeded (0.1s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
-  GeminiClient.Tests net10.0 succeeded (0.6s) → GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll
-
-Build failed with 7 error(s) in 1.6s
-
-real	0m1.755s
-user	0m1.370s
-sys	0m0.309s
-Running tests from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-failed GeminiClient.Tests.GeminiApiClientTests.GenerateContent_RetriesTransientFailureThenSucceeds (5ms)
-  from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-  Assert.Equal() Failure: Strings differ
-             ↓ (pos 0)
-  Expected: "recovered"
-  Actual:   "{{text}}"
-             ↑ (pos 0)
-    at GeminiClient.Tests.GeminiApiClientTests.GenerateContent_RetriesTransientFailureThenSucceeds() in GeminiClient.Tests/GeminiApiClientTests.cs:199
-    --- End of stack trace from previous location ---
-failed GeminiClient.Tests.GeminiApiClientTests.GenerateContent_RetriesNetworkFailures (0ms)
-  from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-  Assert.Equal() Failure: Strings differ
-             ↓ (pos 0)
-  Expected: "back"
-  Actual:   "{{text}}"
-             ↑ (pos 0)
-    at GeminiClient.Tests.GeminiApiClientTests.GenerateContent_RetriesNetworkFailures() in GeminiClient.Tests/GeminiApiClientTests.cs:273
-    --- End of stack trace from previous location ---
-failed GeminiClient.Tests.GeminiApiClientTests.GenerateContent_ReturnsCandidateText (0ms)
-  from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-  Assert.Equal() Failure: Strings differ
-             ↓ (pos 0)
-  Expected: "hello world"
-  Actual:   "{{text}}"
-             ↑ (pos 0)
-    at GeminiClient.Tests.GeminiApiClientTests.GenerateContent_ReturnsCandidateText() in GeminiClient.Tests/GeminiApiClientTests.cs:54
-    --- End of stack trace from previous location ---
-failed GeminiClient.Tests.GeminiApiClientTests.GenerateContent_AcceptsMaxTokensFinishReason (0ms)
-  from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-  Assert.Equal() Failure: Strings differ
-             ↓ (pos 0)
-  Expected: "partial"
-  Actual:   "{{text}}"
-             ↑ (pos 0)
-    at GeminiClient.Tests.GeminiApiClientTests.GenerateContent_AcceptsMaxTokensFinishReason() in GeminiClient.Tests/GeminiApiClientTests.cs:170
-    --- End of stack trace from previous location ---
-GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64) failed with 4 error(s) (1s 776ms)
-Exit code: 2
-  Error output: Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/0d130b756e3a4f92b1ecade6937c033d/not-a-directory' already exists.
-  
-
-Test run summary: Failed!
-  total: 312
-  failed: 4
-  succeeded: 308
-  skipped: 0
-  duration: 1s 964ms
-Test run completed with non-success exit code: 2 (see: https://aka.ms/testingplatform/exitcodes)
-
-real	0m3.149s
-user	0m2.580s
-sys	0m0.510s
-Restore complete (0.4s)
-
-Build succeeded in 0.5s
-Project 'GeminiClient.Tests' has the following package references
-   [net10.0]: 
-   Top-level Package                                Requested   Resolved
-   > Microsoft.Extensions.Configuration             10.0.12     10.0.12 
-   > Microsoft.Extensions.DependencyInjection       10.0.12     10.0.12 
-   > Microsoft.Extensions.Logging.Abstractions      10.0.12     10.0.12 
-   > Microsoft.Extensions.Options                   10.0.12     10.0.12 
-   > xunit.v3                                       4.0.1       4.0.1   
-
-Project 'GeminiClient' has the following package references
-   [net10.0]: 
-   Top-level Package                                               Requested     Resolved
-   > Microsoft.Extensions.Caching.Memory                           10.0.12       10.0.12 
-   > Microsoft.Extensions.Configuration.Abstractions               10.0.12       10.0.12 
-   > Microsoft.Extensions.DependencyInjection.Abstractions         10.0.12       10.0.12 
-   > Microsoft.Extensions.Http                                     10.0.12       10.0.12 
-   > Microsoft.Extensions.Logging.Configuration                    10.0.12       10.0.12 
-   > Microsoft.Extensions.Options                                  10.0.12       10.0.12 
-   > Microsoft.NET.ILLink.Tasks                              (A)   [10.0.11, )   10.0.11 
-
-Project 'GeminiClientConsole' has the following package references
-   [net10.0]: 
-   Top-level Package                                     Requested   Resolved
-   > Microsoft.Extensions.Configuration                  10.0.12     10.0.12 
-   > Microsoft.Extensions.Configuration.UserSecrets      10.0.12     10.0.12 
-   > Microsoft.Extensions.Hosting                        10.0.12     10.0.12 
-
-Project 'GeminiMockApi' has the following package references
-   [net10.0]: 
-   Top-level Package                   Requested   Resolved
-   > Microsoft.AspNetCore.OpenApi      10.0.12     10.0.12 
-
-(A) : Auto-referenced package.
-
-real	0m1.454s
-user	0m1.434s
-sys	0m0.347s
-Restore complete (0.5s)
-
-Build succeeded in 0.6s
-
-The following sources were used:
-   https://api.nuget.org/v3/index.json
-
-The given project `GeminiClient.Tests` has no updates given the current sources.
-The given project `GeminiClient` has no updates given the current sources.
-The given project `GeminiClientConsole` has no updates given the current sources.
-The given project `GeminiMockApi` has no updates given the current sources.
-
-real	0m1.735s
-user	0m1.726s
-sys	0m0.347s
+real	0m2.014s
+user	0m1.960s
+sys	0m0.405s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
+
+
+
