@@ -3798,3 +3798,20 @@ Claude is AI and can make mistakes. Please double-check responses.
 
 
 
+09
+05
+
+I have errors. please review the dump.txt and terminal.txt and fix all errors. 
+please continue 
+and the structured tar gz was a good idea 
+It removes the guess work of which file goes where 
+if I can paste the whole folder together in one go 
+please do that if possible 
+remember to tell me which files if any I would need to delete
+please avoid giving me bespoke scripts to manipulate text in code / documentation 
+remember to give full files for all files that need to change 
+I will likely miss those bespoke scripts 
+also please remember to update all documentation as necessary
+remember to not be verbose 
+don't add comments in the code 
+we have to watch how verbose we are so the project fits in claude 
