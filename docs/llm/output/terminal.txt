@@ -1,37 +1,37 @@
 kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
 
-real	0m8.397s
-user	0m14.492s
-sys	0m1.235s
+real	0m7.837s
+user	0m14.422s
+sys	0m1.102s
 
-real	0m2.698s
-user	0m1.348s
-sys	0m1.557s
+real	0m2.717s
+user	0m1.413s
+sys	0m1.523s
 Restore complete (0.5s)
-  GeminiMockApi net10.0 failed with 7 error(s) (2.0s)
+  GeminiMockApi net10.0 failed with 7 error(s) (0.4s)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(43,21): error CS0234: The type or namespace name 'OpenApi' does not exist in the namespace 'Microsoft' (are you missing an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(344,36): error CS0246: The type or namespace name 'OpenApiOperation' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(510,36): error CS0246: The type or namespace name 'OpenApiSchema' could not be found (are you missing a using directive or an assembly reference?)
+    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(508,46): error CS0012: The type 'OpenApiSchema' is defined in an assembly that is not referenced. You must add a reference to assembly 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'.
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(483,64): error CS0246: The type or namespace name 'IOpenApiParameter' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(483,24): error CS0246: The type or namespace name 'OpenApiParameter' could not be found (are you missing a using directive or an assembly reference?)
     /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(342,49): error CS0012: The type 'OpenApiOperation' is defined in an assembly that is not referenced. You must add a reference to assembly 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'.
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(508,46): error CS0012: The type 'OpenApiSchema' is defined in an assembly that is not referenced. You must add a reference to assembly 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'.
-  GeminiClient net10.0 succeeded (2.5s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
+  GeminiClient net10.0 succeeded (0.5s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
   GeminiClientConsole net10.0 succeeded (0.4s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
   GeminiClient.Tests net10.0 failed with 1 error(s) (0.2s)
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/TestDoubles.cs(141,213): error CS9007: The interpolated raw string literal does not start with enough '$' characters to allow this many consecutive closing braces as content.
 
-Build failed with 8 error(s) in 3.8s
+Build failed with 8 error(s) in 1.7s
 
-real	0m3.964s
-user	0m1.665s
-sys	0m0.350s
+real	0m1.829s
+user	0m1.399s
+sys	0m0.312s
 /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/TestDoubles.cs(141,213): error CS9007: The interpolated raw string literal does not start with enough '$' characters to allow this many consecutive closing braces as content.
 Get projects properties with MSBuild didn't execute properly with exit code: 1.
 
-real	0m1.136s
-user	0m1.157s
-sys	0m0.254s
+real	0m1.174s
+user	0m1.201s
+sys	0m0.285s
 Restore complete (0.5s)
 
 Build succeeded in 0.6s
@@ -42,7 +42,7 @@ Project 'GeminiClient.Tests' has the following package references
    > Microsoft.Extensions.DependencyInjection       10.0.12     10.0.12 
    > Microsoft.Extensions.Logging.Abstractions      10.0.12     10.0.12 
    > Microsoft.Extensions.Options                   10.0.12     10.0.12 
-   > xunit.v3                                       4.0.0       4.0.0   
+   > xunit.v3                                       4.0.1       4.0.1   
 
 Project 'GeminiClient' has the following package references
    [net10.0]: 
@@ -69,9 +69,9 @@ Project 'GeminiMockApi' has the following package references
 
 (A) : Auto-referenced package.
 
-real	0m1.661s
-user	0m1.552s
-sys	0m0.413s
+real	0m1.620s
+user	0m1.629s
+sys	0m0.355s
 Restore complete (0.5s)
 
 Build succeeded in 0.6s
@@ -79,16 +79,15 @@ Build succeeded in 0.6s
 The following sources were used:
    https://api.nuget.org/v3/index.json
 
-Project `GeminiClient.Tests` has the following updates to its packages
-   [net10.0]: 
-   Top-level Package      Requested   Resolved   Latest
-   > xunit.v3             4.0.0       4.0.0      4.0.1 
-
+The given project `GeminiClient.Tests` has no updates given the current sources.
 The given project `GeminiClient` has no updates given the current sources.
 The given project `GeminiClientConsole` has no updates given the current sources.
 The given project `GeminiMockApi` has no updates given the current sources.
 
-real	0m3.811s
-user	0m2.674s
-sys	0m0.474s
+real	0m2.067s
+user	0m2.059s
+sys	0m0.397s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
+
+
+
