@@ -7,7 +7,7 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-09-13T06:11:37-04:00
+  Generated at   : 2026-09-13T06:13:04-04:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
@@ -17,10 +17,10 @@ REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : 14542a74fd1e64687cc39e63f3ff1743bab0918d
-  Commit (short) : 14542a7
-  Commit date    : 2026-09-13 06:11:13 -0400
-  Commit message : update xunit package
+  Commit (full)  : 3ee74cf875d22b9f792f6150f457c71e1a1fbe4e
+  Commit (short) : 3ee74cf
+  Commit date    : 2026-09-13 06:12:44 -0400
+  Commit message : run scripts
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 88
   Excluded path  : docs/llm/
@@ -28,6 +28,7 @@ REPOSITORY METADATA
 
 GIT WORKING TREE STATUS (first 20 lines)
 ═════════════════════════════════════════════════════════════════════════════════
+ M GeminiClient.Tests/TestDoubles.cs
  M docs/llm/output/zzz.txt
 
 ################################################################################
@@ -4544,14 +4545,14 @@ public sealed class SseEventReaderTests
   File name:             TestDoubles.cs
   Relative path:         GeminiClient.Tests/TestDoubles.cs
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/TestDoubles.cs
-  Size:                  5.4 KiB (5575 bytes)
-  Last modified:         2026-09-12 21:32:07.000000000 -0400
+  Size:                  5.4 KiB (5576 bytes)
+  Last modified:         2026-09-13 06:12:55.125893885 -0400
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 63639770
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               744fc9e59cf70081ae75d7e9c6274d11d776617e425364721fcf76a9684a2ebc
+  SHA-256:               02cc3253b2da25ad9d8f68a78e4ac67e8d90202277a7bd194f4d8c4f54ee53b8
   Last git commit:       b7841ef 2026-09-13 06:09:22 -0400 add output
 
 --- CONTENT ---
@@ -4694,7 +4695,7 @@ internal static class Responses
         """{"error":{"code":404,"message":"Model not found.","status":"NOT_FOUND"}}""";
 
     public static string Text(string text, string finishReason = "STOP") =>
-        $$"""
+        $$$"""
         {"candidates":[{"content":{"role":"model","parts":[{"text":"{{text}}"}]},"finishReason":"{{finishReason}}","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":20,"totalTokenCount":30}}
         """;
 
@@ -10923,9 +10924,9 @@ echo "Run the client by typing: $SYMLINK_NAME"
 # DUMP SUMMARY
 ################################################################################
   Files dumped   : 88
-  Total size     : 304.8 KiB (312092 bytes)
+  Total size     : 304.8 KiB (312093 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-09-13T06:11:39-04:00
+  Completed at   : 2026-09-13T06:13:07-04:00
 ################################################################################
 # END OF DUMP
 ################################################################################
