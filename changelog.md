@@ -58,6 +58,14 @@ implementation of everything that used to exist twice, and a test suite that act
   response. Retries now succeed.
 - Streaming responses beginning with a byte-order mark corrupted the first `data:` line from the
   mock API.
+- `GeminiMockApi` failed to compile: transitive pinning pushed `Microsoft.OpenApi` to the 3.x line,
+  which `Microsoft.AspNetCore.OpenApi` 10.0.x cannot bind to (it declares `[2.12.0, 3.0.0)`), so the
+  OpenAPI XML-comment source generator emitted code referencing types that were no longer there.
+  `Microsoft.OpenApi` is now pinned via a `MicrosoftOpenApiVersion` property inside that range and
+  referenced explicitly by the mock API.
+- `GeminiClient.Tests` failed to compile: the `Responses.Text` JSON template used a `$$` raw string
+  literal and ends in two closing braces, which the compiler reads as an interpolation terminator.
+  Both templates now use `$$$`.
 
 ### Removed
 - `LearningByDoing.sln` — replaced by `GeminiClient.slnx`. Delete it; a directory containing both

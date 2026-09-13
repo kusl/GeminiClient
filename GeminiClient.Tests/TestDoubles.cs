@@ -137,10 +137,10 @@ internal static class Responses
         """{"error":{"code":404,"message":"Model not found.","status":"NOT_FOUND"}}""";
 
     public static string Text(string text, string finishReason = "STOP") =>
-        $$"""
-        {"candidates":[{"content":{"role":"model","parts":[{"text":"{{text}}"}]},"finishReason":"{{finishReason}}","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":20,"totalTokenCount":30}}
+        $$$"""
+        {"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"finishReason":"{{{finishReason}}}","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":20,"totalTokenCount":30}}
         """;
 
     public static string Withheld(string finishReason) =>
-        $$"""{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"{{finishReason}}","index":0}]}""";
+        $$$"""{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"{{{finishReason}}}","index":0}]}""";
 }
