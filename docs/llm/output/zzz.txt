@@ -7,7 +7,7 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-10-26T20:19:56-04:00
+  Generated at   : 2026-10-26T20:21:07-04:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
@@ -17,10 +17,10 @@ REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : 194ea98b77c1e1e013d68d87d05f04e748860406
-  Commit (short) : 194ea98
-  Commit date    : 2026-10-26 20:19:41 -0400
-  Commit message : run scripts
+  Commit (full)  : d33e0711e89924656845436139e275cb2e9c355e
+  Commit (short) : d33e071
+  Commit date    : 2026-10-26 20:20:52 -0400
+  Commit message : update packages
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 88
   Excluded path  : docs/llm/
@@ -1649,14 +1649,14 @@ launchSettings.json
   Relative path:         Directory.Packages.props
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/Directory.Packages.props
   Size:                  2.0 KiB (2038 bytes)
-  Last modified:         2026-10-26 20:19:05.570649361 -0400
+  Last modified:         2026-10-26 20:20:39.157113753 -0400
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 63641884
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               7fdfe0ff55bccc8b379d052c28d9458e02938f057f112094b2a3018e7b058155
-  Last git commit:       ccfbe9a 2026-10-26 20:19:29 -0400 update nuget packages
+  SHA-256:               ea0108820873170d38307ef524b3a4843a5ab7da7ff8d1771a5c69dc37d383e7
+  Last git commit:       d33e071 2026-10-26 20:20:52 -0400 update packages
 
 --- CONTENT ---
 <Project>
@@ -1664,7 +1664,7 @@ launchSettings.json
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <MicrosoftExtensionsVersion>10.0.14</MicrosoftExtensionsVersion>
-    <MicrosoftOpenApiVersion>2.12.0</MicrosoftOpenApiVersion>
+    <MicrosoftOpenApiVersion>3.11.0</MicrosoftOpenApiVersion>
     <XunitVersion>4.0.2</XunitVersion>
   </PropertyGroup>
   <ItemGroup>
@@ -10943,7 +10943,7 @@ echo "Run the client by typing: $SYMLINK_NAME"
   Files dumped   : 88
   Total size     : 306.2 KiB (313594 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-10-26T20:19:58-04:00
+  Completed at   : 2026-10-26T20:21:10-04:00
 ################################################################################
 # END OF DUMP
 ################################################################################
