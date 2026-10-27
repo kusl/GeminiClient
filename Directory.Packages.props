@@ -3,7 +3,6 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <MicrosoftExtensionsVersion>10.0.14</MicrosoftExtensionsVersion>
-    <MicrosoftOpenApiVersion>3.11.0</MicrosoftOpenApiVersion>
     <XunitVersion>4.0.2</XunitVersion>
   </PropertyGroup>
   <ItemGroup>
@@ -20,7 +19,6 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Configuration" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(MicrosoftExtensionsVersion)" />
-    <PackageVersion Include="Microsoft.OpenApi" Version="$(MicrosoftOpenApiVersion)" />
     <PackageVersion Include="xunit.v3" Version="$(XunitVersion)" />
   </ItemGroup>
 </Project>
