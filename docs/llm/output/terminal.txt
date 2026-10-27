@@ -1,177 +1,78 @@
-kushal@fedora:~/src/dotnet/HelloXUnit$ gemini-client 
-╔════════════════════════════════════════╗
-║        Gemini Client Console           ║
-╚════════════════════════════════════════╝
-📝 Conversation log: /home/kushal/.local/share/gemini-client/logs/conversation_2026-10-26_20-17-05-448.txt
+kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
 
-✓ Using model: gemini-2.5-flash
+real	0m8.693s
+user	0m15.306s
+sys	0m1.402s
 
-Enter a prompt or command (exit · reset · model · stats · log · stream[ON] · help):
-> stats
-
-📈 No requests were made this session.
-
-Enter a prompt or command (exit · reset · model · stats · log · stream[ON] · help):
-> model
-                                                                                                                                                                                                                   
-🤖 Available Gemini models:
-═══════════════════════════
-  [1] gemini-3.5-flash — Gemini 3.5 Flash
-  [2] gemini-3.8-flash — Gemini 3.8 Flash
-  [3] gemini-3.7-flash — Gemini 3.7 Flash
-  [4] gemini-3.6-flash — Gemini 3.6 Flash
-  [5] gemini-3.5-flash-lite — Gemini 3.5 Flash Lite
-  [6] gemini-3.1-flash-lite — Gemini 3.1 Flash Lite
-  [7] gemini-2.5-flash — Stable version of Gemini 2.5 Flash, our mid-size multimod…
-  [8] gemini-2.5-flash-lite — Stable version of Gemini 2.5 Flash-Lite, released in July…
-  [9] gemini-omni-1.1-flash — Gemini Omni 1.1 Flash
-  [10] gemini-flash-latest — Latest release of Gemini Flash
-  [11] gemini-flash-lite-latest — Latest release of Gemini Flash-Lite
-  [12] gemini-2.5-pro — Stable release (June 17th, 2025) of Gemini 2.5 Pro
-  [13] gemini-3.5-transcribe — Gemini 3.5 Transcribe
-  [14] gemini-pro-latest — Latest release of Gemini Pro
-  [15] gemma-4-31b-it — Gemma 4 31B IT
-  [16] gemma-4-26b-a4b-it — Gemma 4 26B A4B IT
-  [17] gemini-4-argon — Gemini 4 Argon
-  [18] gemini-3-flash-preview (preview) — Gemini 3 Flash Preview
-  [19] gemini-3.1-flash-lite-preview (preview) — Gemini 3.1 Flash Lite Preview
-  [20] gemini-omni-flash-preview (preview) — Gemini Omni Flash Preview
-  [21] gemini-3.1-pro-preview-customtools (preview) — Gemini 3.1 Pro Preview optimized for custom tool usage
-  [22] gemini-3.1-pro-preview (preview) — Gemini 3.1 Pro Preview
-  [23] gemini-3.1-flash-image (specialised) — Gemini 3.1 Flash Image.
-  [24] gemini-3.8-flash-tts (specialised) — Gemini 3.8 Flash TTS
-  [25] gemini-3.1-flash-lite-image (specialised) — Gemini 3.1 Flash Lite Image.
-  [26] gemini-3.8-flash-lite-tts (specialised) — Gemini 3.8 Flash Lite TTS
-  [27] gemini-2.5-flash-image (specialised) — Gemini 2.5 Flash Preview Image
-  [28] gemini-3-pro-image (specialised) — Gemini 3 Pro Image
-  [29] lyria-3.5 (specialised) — Music Generation model
-  [30] gemini-nano-banana-2.1 (specialised) — Gemini Nano Banana 2.1.
-  [31] gemini-3.1-flash-tts-preview (specialised) — Gemini 3.1 Flash TTS Preview
-  [32] gemini-3.1-flash-image-preview (specialised) — Gemini 3.1 Flash Image Preview.
-  [33] gemini-2.5-flash-preview-tts (specialised) — Gemini 2.5 Flash Preview TTS
-  [34] lyria-3-pro-preview (specialised) — Lyria 3 Pro Preview
-  [35] gemini-3-pro-image-preview (specialised) — Gemini 3 Pro Image Preview
-  [36] gemini-2.5-pro-preview-tts (specialised) — Gemini 2.5 Pro Preview TTS
-  [37] lyria-3-clip-preview (specialised) — Lyria 3 30s model Preview
-  [38] gemini-2.5-computer-use-preview-10-2025 (specialised) — Gemini 2.5 Computer Use Preview 10-2025
-  [39] nano-banana-pro-preview (specialised) — Gemini 3 Pro Image Preview
-  [40] deep-research-pro-preview-12-2025 (specialised) — Deprecated preview agent; automatically rerouting traffic…
-  [41] gemini-robotics-er-2-preview (specialised) — Gemini Robotics-ER 2 Preview
-  [42] deep-research-preview-04-2026 (specialised) — Preview release (April 21th, 2026) of Deep Research
-  [43] deep-research-max-preview-04-2026 (specialised) — Preview release (April 21st, 2026) of Deep Research Max
-  [44] antigravity-preview-latest (specialised) — Latest preview release of Antigravity Agent
-  [45] antigravity-preview-09-2026 (specialised) — Preview release of Antigravity Agent (09-2026)
-  [46] antigravity-preview-05-2026 (specialised) — Preview release of Antigravity Agent (05-2026)
-
-Select a model (1-46) or press Enter for default [gemini-3.5-flash]: 
-✓ Using model: gemini-3.5-flash
-
-Enter a prompt or command (exit · reset · model · stats · log · stream[ON] · help):
-> what time is it?
-
-╭─── Streaming Response ───╮
-⚡ First token in 2.63s
-It is **8:17 PM** (EDT) on Monday, October 26, 2026.
-╰──────────────────────────╯
-📊 Streaming Performance:
-   └─ Time to first token : 2.63s
-   └─ Total time          : 2.63s
-   └─ Words / characters  : 10 / 52
-   └─ Est. tokens / speed : ~13 / 4.9 tok/s [░░░░░░░░░░]
-
-Enter a prompt or command (exit · reset · model · stats · log · stream[ON] · help):
-(context: 1 turn(s))
-> exit
-
-╔══════ Session Statistics ══════╗
-  📊 Attempts: 1  (✅ 1  ❌ 0  ⏹ 0  ⚠ 0)
-  🎯 Success rate: 100%
-  ⏱  Success time: avg 2.63s · 🚀 2.63s · 🐌 2.63s
-  ⚡ Avg time to first token: 2.63s
-  📝 Total output: 52 characters
-  ⏰ Session duration: 7.69s
-  🌊 Streaming: enabled
-  💭 Context depth: 1 turn(s)
-
-  🤖 Models used:
-     └─ gemini-3.5-flash: 1 attempt(s), 1 ok, avg 2.63s
-╚════════════════════════════════╝
-
-Goodbye! 👋
-kushal@fedora:~/src/dotnet/HelloXUnit$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
-
-real	0m8.232s
-user	0m14.297s
-sys	0m1.124s
-
-real	0m2.769s
-user	0m1.301s
-sys	0m1.686s
+real	0m2.712s
+user	0m1.307s
+sys	0m1.625s
 Restore complete (0.5s)
-  GeminiClient net10.0 succeeded (2.4s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
-  GeminiMockApi net10.0 succeeded (2.5s) → GeminiMockApi/bin/Debug/net10.0/GeminiMockApi.dll
+  GeminiMockApi net10.0 failed with 1 error(s) (0.4s)
+    CSC : error CS1705: Assembly 'Microsoft.AspNetCore.OpenApi' with identity 'Microsoft.AspNetCore.OpenApi, Version=10.0.14.0, Culture=neutral, PublicKeyToken=adb9793829ddae60' uses 'Microsoft.OpenApi, Version=2.12.2.0, Culture=neutral, PublicKeyToken=3f5743946376f042' which has a higher version than referenced assembly 'Microsoft.OpenApi' with identity 'Microsoft.OpenApi, Version=2.12.0.0, Culture=neutral, PublicKeyToken=3f5743946376f042'
+  GeminiClient net10.0 succeeded (0.5s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
   GeminiClientConsole net10.0 succeeded (0.4s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
   GeminiClient.Tests net10.0 succeeded (0.6s) → GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll
 
-Build succeeded in 4.1s
+Build failed with 1 error(s) in 2.1s
 
-real	0m4.252s
-user	0m1.904s
-sys	0m0.355s
+real	0m2.223s
+user	0m1.467s
+sys	0m0.339s
 Running tests from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64) passed (1s 749ms)
+GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64) passed (1s 716ms)
 
 Test run summary: Passed!
   total: 312
   failed: 0
   succeeded: 312
   skipped: 0
-  duration: 1s 970ms
+  duration: 1s 913ms
 
-real	0m3.357s
-user	0m2.901s
-sys	0m0.543s
+real	0m3.233s
+user	0m2.786s
+sys	0m0.526s
 Restore complete (0.4s)
 
 Build succeeded in 0.5s
 Project 'GeminiClient.Tests' has the following package references
    [net10.0]: 
    Top-level Package                                Requested   Resolved
-   > Microsoft.Extensions.Configuration             10.0.12     10.0.12 
-   > Microsoft.Extensions.DependencyInjection       10.0.12     10.0.12 
-   > Microsoft.Extensions.Logging.Abstractions      10.0.12     10.0.12 
-   > Microsoft.Extensions.Options                   10.0.12     10.0.12 
-   > xunit.v3                                       4.0.1       4.0.1   
+   > Microsoft.Extensions.Configuration             10.0.14     10.0.14 
+   > Microsoft.Extensions.DependencyInjection       10.0.14     10.0.14 
+   > Microsoft.Extensions.Logging.Abstractions      10.0.14     10.0.14 
+   > Microsoft.Extensions.Options                   10.0.14     10.0.14 
+   > xunit.v3                                       4.0.2       4.0.2   
 
 Project 'GeminiClient' has the following package references
    [net10.0]: 
    Top-level Package                                               Requested     Resolved
-   > Microsoft.Extensions.Caching.Memory                           10.0.12       10.0.12 
-   > Microsoft.Extensions.Configuration.Abstractions               10.0.12       10.0.12 
-   > Microsoft.Extensions.DependencyInjection.Abstractions         10.0.12       10.0.12 
-   > Microsoft.Extensions.Http                                     10.0.12       10.0.12 
-   > Microsoft.Extensions.Logging.Configuration                    10.0.12       10.0.12 
-   > Microsoft.Extensions.Options                                  10.0.12       10.0.12 
+   > Microsoft.Extensions.Caching.Memory                           10.0.14       10.0.14 
+   > Microsoft.Extensions.Configuration.Abstractions               10.0.14       10.0.14 
+   > Microsoft.Extensions.DependencyInjection.Abstractions         10.0.14       10.0.14 
+   > Microsoft.Extensions.Http                                     10.0.14       10.0.14 
+   > Microsoft.Extensions.Logging.Configuration                    10.0.14       10.0.14 
+   > Microsoft.Extensions.Options                                  10.0.14       10.0.14 
    > Microsoft.NET.ILLink.Tasks                              (A)   [10.0.13, )   10.0.13 
 
 Project 'GeminiClientConsole' has the following package references
    [net10.0]: 
    Top-level Package                                     Requested   Resolved
-   > Microsoft.Extensions.Configuration                  10.0.12     10.0.12 
-   > Microsoft.Extensions.Configuration.UserSecrets      10.0.12     10.0.12 
-   > Microsoft.Extensions.Hosting                        10.0.12     10.0.12 
+   > Microsoft.Extensions.Configuration                  10.0.14     10.0.14 
+   > Microsoft.Extensions.Configuration.UserSecrets      10.0.14     10.0.14 
+   > Microsoft.Extensions.Hosting                        10.0.14     10.0.14 
 
 Project 'GeminiMockApi' has the following package references
    [net10.0]: 
    Top-level Package                   Requested   Resolved
-   > Microsoft.AspNetCore.OpenApi      10.0.12     10.0.12 
+   > Microsoft.AspNetCore.OpenApi      10.0.14     10.0.14 
    > Microsoft.OpenApi                 2.12.0      2.12.0  
 
 (A) : Auto-referenced package.
 
-real	0m1.566s
-user	0m1.433s
-sys	0m0.381s
+real	0m1.449s
+user	0m1.444s
+sys	0m0.333s
 Restore complete (0.5s)
 
 Build succeeded in 0.6s
@@ -179,40 +80,21 @@ Build succeeded in 0.6s
 The following sources were used:
    https://api.nuget.org/v3/index.json
 
-Project `GeminiClient.Tests` has the following updates to its packages
-   [net10.0]: 
-   Top-level Package                                Requested   Resolved   Latest 
-   > Microsoft.Extensions.Configuration             10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.DependencyInjection       10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Logging.Abstractions      10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Options                   10.0.12     10.0.12    10.0.14
-   > xunit.v3                                       4.0.1       4.0.1      4.0.2  
-
-Project `GeminiClient` has the following updates to its packages
-   [net10.0]: 
-   Top-level Package                                            Requested   Resolved   Latest 
-   > Microsoft.Extensions.Caching.Memory                        10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Configuration.Abstractions            10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.DependencyInjection.Abstractions      10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Http                                  10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Logging.Configuration                 10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Options                               10.0.12     10.0.12    10.0.14
-
-Project `GeminiClientConsole` has the following updates to its packages
-   [net10.0]: 
-   Top-level Package                                     Requested   Resolved   Latest 
-   > Microsoft.Extensions.Configuration                  10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Configuration.UserSecrets      10.0.12     10.0.12    10.0.14
-   > Microsoft.Extensions.Hosting                        10.0.12     10.0.12    10.0.14
-
+The given project `GeminiClient.Tests` has no updates given the current sources.
+The given project `GeminiClient` has no updates given the current sources.
+The given project `GeminiClientConsole` has no updates given the current sources.
 Project `GeminiMockApi` has the following updates to its packages
    [net10.0]: 
-   Top-level Package                   Requested   Resolved   Latest 
-   > Microsoft.AspNetCore.OpenApi      10.0.12     10.0.12    10.0.14
-   > Microsoft.OpenApi                 2.12.0      2.12.0     3.11.0 
+   Top-level Package        Requested   Resolved   Latest
+   > Microsoft.OpenApi      2.12.0      2.12.0     3.11.0
 
 
-real	0m2.872s
-user	0m2.098s
-sys	0m0.408s
+real	0m1.790s
+user	0m1.757s
+sys	0m0.366s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
+
+
+
+
+
