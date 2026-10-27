@@ -1,46 +1,39 @@
 kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
-Warnings were encountered while loading the workspace. Set the verbosity option to the 'diagnostic' level to log warnings.
 
-real	0m8.236s
-user	0m14.923s
-sys	0m1.107s
+real	0m8.681s
+user	0m15.225s
+sys	0m1.134s
 
-real	0m2.721s
-user	0m1.270s
-sys	0m1.669s
-Restore succeeded with 1 warning(s) in 0.5s
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : warning NU1608: Detected package version outside of dependency constraint: Microsoft.AspNetCore.OpenApi 10.0.14 requires Microsoft.OpenApi (>= 2.12.2 && < 3.0.0) but version Microsoft.OpenApi 3.11.0 was resolved.
-  GeminiMockApi net10.0 failed with 2 error(s) and 1 warning(s) (0.4s)
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : warning NU1608: Detected package version outside of dependency constraint: Microsoft.AspNetCore.OpenApi 10.0.14 requires Microsoft.OpenApi (>= 2.12.2 && < 3.0.0) but version Microsoft.OpenApi 3.11.0 was resolved.
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(399,41): error CS0200: Property or indexer 'IOpenApiMediaType.Example' cannot be assigned to -- it is read only
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/obj/Debug/net10.0/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/OpenApiXmlCommentSupport.generated.cs(461,41): error CS0200: Property or indexer 'IOpenApiMediaType.Example' cannot be assigned to -- it is read only
+real	0m2.773s
+user	0m1.345s
+sys	0m1.646s
+Restore complete (0.5s)
   GeminiClient net10.0 succeeded (0.5s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
+  GeminiMockApi net10.0 succeeded (0.6s) → GeminiMockApi/bin/Debug/net10.0/GeminiMockApi.dll
   GeminiClientConsole net10.0 succeeded (0.4s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
   GeminiClient.Tests net10.0 succeeded (0.5s) → GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll
 
-Build failed with 2 error(s) and 2 warning(s) in 2.0s
+Build succeeded in 2.0s
 
-real	0m2.131s
-user	0m1.558s
-sys	0m0.342s
-/home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : warning NU1608: Detected package version outside of dependency constraint: Microsoft.AspNetCore.OpenApi 10.0.14 requires Microsoft.OpenApi (>= 2.12.2 && < 3.0.0) but version Microsoft.OpenApi 3.11.0 was resolved.
+real	0m2.127s
+user	0m1.608s
+sys	0m0.369s
 Running tests from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64) passed (1s 716ms)
+GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64) passed (1s 717ms)
 
 Test run summary: Passed!
   total: 312
   failed: 0
   succeeded: 312
   skipped: 0
-  duration: 1s 909ms
+  duration: 1s 907ms
 
-real	0m3.240s
-user	0m2.801s
-sys	0m0.531s
-Restore succeeded with 1 warning(s) in 0.5s
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : warning NU1608: Detected package version outside of dependency constraint: Microsoft.AspNetCore.OpenApi 10.0.14 requires Microsoft.OpenApi (>= 2.12.2 && < 3.0.0) but version Microsoft.OpenApi 3.11.0 was resolved.
+real	0m3.260s
+user	0m2.836s
+sys	0m0.511s
+Restore complete (0.4s)
 
-Build succeeded with 1 warning(s) in 0.5s
+Build succeeded in 0.5s
 Project 'GeminiClient.Tests' has the following package references
    [net10.0]: 
    Top-level Package                                Requested   Resolved
@@ -72,17 +65,15 @@ Project 'GeminiMockApi' has the following package references
    [net10.0]: 
    Top-level Package                   Requested   Resolved
    > Microsoft.AspNetCore.OpenApi      10.0.14     10.0.14 
-   > Microsoft.OpenApi                 3.11.0      3.11.0  
 
 (A) : Auto-referenced package.
 
-real	0m1.462s
-user	0m1.478s
-sys	0m0.320s
-Restore succeeded with 1 warning(s) in 0.5s
-    /home/kushal/src/dotnet/GeminiClient/GeminiMockApi/GeminiMockApi.csproj : warning NU1608: Detected package version outside of dependency constraint: Microsoft.AspNetCore.OpenApi 10.0.14 requires Microsoft.OpenApi (>= 2.12.2 && < 3.0.0) but version Microsoft.OpenApi 3.11.0 was resolved.
+real	0m1.471s
+user	0m1.487s
+sys	0m0.310s
+Restore complete (0.5s)
 
-Build succeeded with 1 warning(s) in 0.6s
+Build succeeded in 0.6s
 
 The following sources were used:
    https://api.nuget.org/v3/index.json
@@ -92,7 +83,20 @@ The given project `GeminiClient` has no updates given the current sources.
 The given project `GeminiClientConsole` has no updates given the current sources.
 The given project `GeminiMockApi` has no updates given the current sources.
 
-real	0m1.830s
-user	0m1.833s
-sys	0m0.334s
+real	0m1.807s
+user	0m1.765s
+sys	0m0.366s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
+
+
+
+
+
+
+
+
+
+
+
+
+
