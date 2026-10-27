@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <MicrosoftExtensionsVersion>10.0.14</MicrosoftExtensionsVersion>
-    <MicrosoftOpenApiVersion>2.12.0</MicrosoftOpenApiVersion>
+    <MicrosoftOpenApiVersion>3.11.0</MicrosoftOpenApiVersion>
     <XunitVersion>4.0.2</XunitVersion>
   </PropertyGroup>
   <ItemGroup>
