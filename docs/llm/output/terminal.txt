@@ -1,39 +1,39 @@
 kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
 
-real	0m8.681s
-user	0m15.225s
-sys	0m1.134s
+real	0m7.726s
+user	0m14.166s
+sys	0m1.019s
 
-real	0m2.773s
-user	0m1.345s
-sys	0m1.646s
+real	0m2.884s
+user	0m1.354s
+sys	0m1.759s
 Restore complete (0.5s)
   GeminiClient net10.0 succeeded (0.5s) → GeminiClient/bin/Debug/net10.0/GeminiClient.dll
-  GeminiMockApi net10.0 succeeded (0.6s) → GeminiMockApi/bin/Debug/net10.0/GeminiMockApi.dll
-  GeminiClientConsole net10.0 succeeded (0.4s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
-  GeminiClient.Tests net10.0 succeeded (0.5s) → GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll
+  GeminiMockApi net10.0 succeeded (0.5s) → GeminiMockApi/bin/Debug/net10.0/GeminiMockApi.dll
+  GeminiClientConsole net10.0 succeeded (0.3s) → GeminiClientConsole/bin/Debug/net10.0/GeminiClientConsole.dll
+  GeminiClient.Tests net10.0 succeeded (0.4s) → GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll
 
-Build succeeded in 2.0s
+Build succeeded in 1.8s
 
-real	0m2.127s
-user	0m1.608s
-sys	0m0.369s
+real	0m1.974s
+user	0m1.488s
+sys	0m0.376s
 Running tests from GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64)
-GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64) passed (1s 717ms)
+GeminiClient.Tests/bin/Debug/net10.0/GeminiClient.Tests.dll (net10.0|x64) passed (1s 759ms)
 
 Test run summary: Passed!
   total: 312
   failed: 0
   succeeded: 312
   skipped: 0
-  duration: 1s 907ms
+  duration: 1s 951ms
 
-real	0m3.260s
-user	0m2.836s
-sys	0m0.511s
-Restore complete (0.4s)
+real	0m3.317s
+user	0m2.902s
+sys	0m0.529s
+Restore complete (0.5s)
 
-Build succeeded in 0.5s
+Build succeeded in 0.6s
 Project 'GeminiClient.Tests' has the following package references
    [net10.0]: 
    Top-level Package                                Requested   Resolved
@@ -68,9 +68,9 @@ Project 'GeminiMockApi' has the following package references
 
 (A) : Auto-referenced package.
 
-real	0m1.471s
-user	0m1.487s
-sys	0m0.310s
+real	0m1.518s
+user	0m1.518s
+sys	0m0.336s
 Restore complete (0.5s)
 
 Build succeeded in 0.6s
@@ -83,8 +83,8 @@ The given project `GeminiClient` has no updates given the current sources.
 The given project `GeminiClientConsole` has no updates given the current sources.
 The given project `GeminiMockApi` has no updates given the current sources.
 
-real	0m1.807s
-user	0m1.765s
+real	0m1.887s
+user	0m1.872s
 sys	0m0.366s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
 

@@ -7,7 +7,7 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-10-26T20:26:05-04:00
+  Generated at   : 2026-10-26T20:26:54-04:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
@@ -17,10 +17,10 @@ REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : d96cbbd534a4ed69a819e31705445d33bcdd14c4
-  Commit (short) : d96cbbd
-  Commit date    : 2026-10-26 20:25:46 -0400
-  Commit message : clean up
+  Commit (full)  : a46873c328904d72689426a34366ee829f6df6fe
+  Commit (short) : a46873c
+  Commit date    : 2026-10-26 20:26:40 -0400
+  Commit message : remove pinned package
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 88
   Excluded path  : docs/llm/
@@ -10940,7 +10940,7 @@ echo "Run the client by typing: $SYMLINK_NAME"
   Files dumped   : 88
   Total size     : 306.0 KiB (313391 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-10-26T20:26:08-04:00
+  Completed at   : 2026-10-26T20:26:57-04:00
 ################################################################################
 # END OF DUMP
 ################################################################################
