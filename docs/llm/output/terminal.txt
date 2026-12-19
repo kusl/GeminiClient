@@ -1,124 +1,95 @@
 kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
-Warnings were encountered while loading the workspace. Set the verbosity option to the 'diagnostic' level to log warnings.
+Unhandled exception: System.Exception: Restore operation failed.
+   at Microsoft.CodeAnalysis.Tools.CodeFormatter.OpenMSBuildWorkspaceAsync(String solutionOrProjectPath, WorkspaceType workspaceType, Boolean noRestore, Boolean requiresSemantics, String binaryLogPath, Boolean logWorkspaceWarnings, ILogger logger, String targetFramework, CancellationToken cancellationToken)
+   at Microsoft.CodeAnalysis.Tools.CodeFormatter.FormatWorkspaceAsync(FormatOptions formatOptions, ILogger logger, CancellationToken cancellationToken)
+   at Microsoft.CodeAnalysis.Tools.FormatCommandCommon.FormatAsync(FormatOptions formatOptions, ILogger`1 logger, CancellationToken cancellationToken)
+   at Microsoft.CodeAnalysis.Tools.Commands.RootFormatCommand.FormatCommandDefaultHandler.InvokeAsync(ParseResult parseResult, CancellationToken cancellationToken)
+   at System.CommandLine.Invocation.InvocationPipeline.InvokeAsync(ParseResult parseResult, CancellationToken cancellationToken)
 
-real	0m6.108s
-user	0m10.520s
-sys	0m0.704s
+real	0m0.477s
+user	0m0.271s
+sys	0m0.090s
 
-real	0m2.905s
-user	0m1.318s
-sys	0m1.819s
-Restore succeeded with 5 warning(s) in 0.1s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Configuration.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
+real	0m2.852s
+user	0m1.391s
+sys	0m1.694s
+    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.DependencyInjection.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-  GeminiMockApi net11.0 succeeded (0.9s) → GeminiMockApi/bin/Debug/net11.0/GeminiMockApi.dll
-  GeminiClient net11.0 succeeded with 3 warning(s) (0.9s) → GeminiClient/bin/Debug/net11.0/GeminiClient.dll
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Configuration.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.DependencyInjection.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-  GeminiClientConsole net11.0 succeeded (0.3s) → GeminiClientConsole/bin/Debug/net11.0/GeminiClientConsole.dll
-  GeminiClient.Tests net11.0 succeeded with 2 warning(s) (0.5s) → GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll
+
+Restore failed with 1 error(s) and 1 warning(s) in 0.1s
+
+real	0m0.231s
+user	0m0.123s
+sys	0m0.035s
+    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
+Build failed with exit code: 1.
 
-Build succeeded with 10 warning(s) in 1.8s
-
-real	0m1.896s
-user	0m0.300s
-sys	0m0.043s
-Restore succeeded with 5 warning(s) in 0.1s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Configuration.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.DependencyInjection.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
+real	0m0.240s
+user	0m0.138s
+sys	0m0.033s
+    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-  GeminiClient net11.0 succeeded with 3 warning(s) (0.0s)
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Configuration.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.DependencyInjection.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-  GeminiClient.Tests net11.0 succeeded with 2 warning(s) (0.1s)
+
+Restore failed with 1 error(s) and 1 warning(s) in 0.1s
+
+real	0m0.243s
+user	0m0.106s
+sys	0m0.028s
+    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-Running tests from GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64)
-Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/410ec725dcce4b73958446e9dad495c7/not-a-directory' already exists.
-GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64) passed [✓312/x0/↓0] (1s 715ms)
 
-Test run summary: Passed!
-  total: 312
-  failed: 0
-  succeeded: 312
-  skipped: 0
-  duration: 1s 908ms
+Restore failed with 1 error(s) and 1 warning(s) in 0.1s
 
-real	0m2.696s
-user	0m2.478s
-sys	0m0.310s
-Restore succeeded with 5 warning(s) in 0.1s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Configuration.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.DependencyInjection.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-
-Build succeeded with 5 warning(s) in 0.1s
-Project 'GeminiClient.Tests' has the following package references
-   [net11.0]: 
-   Top-level Package                                Requested   Resolved
-   > Microsoft.Extensions.Configuration             11.0.1      11.0.1  
-   > Microsoft.Extensions.DependencyInjection       11.0.1      11.0.1  
-   > Microsoft.Extensions.Logging.Abstractions      11.0.1      11.0.1  
-   > Microsoft.Extensions.Options                   11.0.1      11.0.1  
-   > xunit.v3                                       4.0.4       4.0.4   
-
-Project 'GeminiClient' has the following package references
-   [net11.0]: 
-   Top-level Package                                               Requested    Resolved
-   > Microsoft.Extensions.Caching.Memory                           11.0.1       11.0.1  
-   > Microsoft.Extensions.Configuration.Abstractions               11.0.1       11.0.1  
-   > Microsoft.Extensions.DependencyInjection.Abstractions         11.0.1       11.0.1  
-   > Microsoft.Extensions.Http                                     11.0.1       11.0.1  
-   > Microsoft.Extensions.Logging.Configuration                    11.0.1       11.0.1  
-   > Microsoft.Extensions.Options                                  11.0.1       11.0.1  
-   > Microsoft.NET.ILLink.Tasks                              (A)   [11.0.0, )   11.0.0  
-
-Project 'GeminiClientConsole' has the following package references
-   [net11.0]: 
-   Top-level Package                                     Requested   Resolved
-   > Microsoft.Extensions.Configuration                  11.0.1      11.0.1  
-   > Microsoft.Extensions.Configuration.UserSecrets      11.0.1      11.0.1  
-   > Microsoft.Extensions.Hosting                        11.0.1      11.0.1  
-
-Project 'GeminiMockApi' has the following package references
-   [net11.0]: 
-   Top-level Package                   Requested   Resolved
-   > Microsoft.AspNetCore.OpenApi      11.0.1      11.0.1  
-
-(A) : Auto-referenced package.
-
-real	0m1.107s
-user	0m0.867s
-sys	0m0.258s
-Restore succeeded with 5 warning(s) in 0.1s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Configuration.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.DependencyInjection.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient/GeminiClient.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Options will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-
-Build succeeded with 5 warning(s) in 0.1s
-
-The following sources were used:
-   https://api.nuget.org/v3/index.json
-
-The given project `GeminiClient.Tests` has no updates given the current sources.
-The given project `GeminiClient` has no updates given the current sources.
-The given project `GeminiClientConsole` has no updates given the current sources.
-The given project `GeminiMockApi` has no updates given the current sources.
-
-real	0m1.424s
-user	0m1.177s
-sys	0m0.271s
+real	0m0.221s
+user	0m0.109s
+sys	0m0.026s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
