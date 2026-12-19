@@ -1,6 +1,6 @@
 # Gemini Client Console
 
-An interactive command-line client for Google's Gemini API, built on .NET 10. It streams responses
+An interactive command-line client for Google's Gemini API, built on .NET 11. It streams responses
 in real time, keeps multi-turn conversation context, grounds the model in your machine's real
 environment (time, OS, locale, hardware), and reports honest per-session statistics — including
 failures and how long they took.
@@ -30,7 +30,7 @@ failures and how long they took.
 
 ## Getting started
 
-Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+Prerequisites: the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
 
 ```bash
 git clone https://github.com/kusl/GeminiClient.git
