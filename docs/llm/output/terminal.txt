@@ -1,95 +1,98 @@
 kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
-Unhandled exception: System.Exception: Restore operation failed.
-   at Microsoft.CodeAnalysis.Tools.CodeFormatter.OpenMSBuildWorkspaceAsync(String solutionOrProjectPath, WorkspaceType workspaceType, Boolean noRestore, Boolean requiresSemantics, String binaryLogPath, Boolean logWorkspaceWarnings, ILogger logger, String targetFramework, CancellationToken cancellationToken)
-   at Microsoft.CodeAnalysis.Tools.CodeFormatter.FormatWorkspaceAsync(FormatOptions formatOptions, ILogger logger, CancellationToken cancellationToken)
-   at Microsoft.CodeAnalysis.Tools.FormatCommandCommon.FormatAsync(FormatOptions formatOptions, ILogger`1 logger, CancellationToken cancellationToken)
-   at Microsoft.CodeAnalysis.Tools.Commands.RootFormatCommand.FormatCommandDefaultHandler.InvokeAsync(ParseResult parseResult, CancellationToken cancellationToken)
-   at System.CommandLine.Invocation.InvocationPipeline.InvokeAsync(ParseResult parseResult, CancellationToken cancellationToken)
+Warnings were encountered while loading the workspace. Set the verbosity option to the 'diagnostic' level to log warnings.
 
-real	0m0.477s
-user	0m0.271s
-sys	0m0.090s
+real	0m5.423s
+user	0m10.338s
+sys	0m0.768s
 
-real	0m2.852s
-user	0m1.391s
-sys	0m1.694s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
+real	0m2.875s
+user	0m1.324s
+sys	0m1.800s
+Restore succeeded with 1 warning(s) in 0.1s
+    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
+  GeminiMockApi net11.0 succeeded (0.2s) → GeminiMockApi/bin/Debug/net11.0/GeminiMockApi.dll
+  GeminiClient net11.0 succeeded (0.2s) → GeminiClient/bin/Debug/net11.0/GeminiClient.dll
+  GeminiClientConsole net11.0 succeeded (0.1s) → GeminiClientConsole/bin/Debug/net11.0/GeminiClientConsole.dll
+  GeminiClient.Tests net11.0 succeeded with 1 warning(s) (0.2s) → GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
 
-Restore failed with 1 error(s) and 1 warning(s) in 0.1s
+Build succeeded with 2 warning(s) in 0.7s
 
-real	0m0.231s
-user	0m0.123s
+real	0m0.811s
+user	0m0.129s
 sys	0m0.035s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
+Restore succeeded with 1 warning(s) in 0.1s
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
-Build failed with exit code: 1.
+  GeminiClient.Tests net11.0 succeeded with 1 warning(s) (0.0s)
+    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
+Running tests from GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64)
+Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/5eb89f923541432a9bd8c59ef3acc49d/not-a-directory' already exists.
+GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64) passed [✓312/x0/↓0] (1s 802ms)
 
-real	0m0.240s
-user	0m0.138s
-sys	0m0.033s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
+Test run summary: Passed!
+  total: 312
+  failed: 0
+  succeeded: 312
+  skipped: 0
+  duration: 1s 986ms
+
+real	0m2.735s
+user	0m2.412s
+sys	0m0.303s
+Restore succeeded with 1 warning(s) in 0.1s
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
 
-Restore failed with 1 error(s) and 1 warning(s) in 0.1s
+Build succeeded with 1 warning(s) in 0.1s
+Project 'GeminiClient.Tests' has the following package references
+   [net11.0]: 
+   Top-level Package                                Requested   Resolved
+   > Microsoft.Extensions.Configuration             11.0.1      11.0.1  
+   > Microsoft.Extensions.DependencyInjection       11.0.1      11.0.1  
+   > Microsoft.Extensions.Logging.Abstractions      11.0.1      11.0.1  
+   > xunit.v3                                       4.0.4       4.0.4   
 
-real	0m0.243s
-user	0m0.106s
-sys	0m0.028s
-    /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : error NU1010: The following PackageReference items do not define a corresponding PackageVersion item: Microsoft.Extensions.Options. Projects using Central Package Management must declare PackageReference and PackageVersion items with matching names. For more information, visit https://aka.ms/nuget/cpm/gettingstarted
+Project 'GeminiClient' has the following package references
+   [net11.0]: 
+   Top-level Package                                    Requested    Resolved
+   > Microsoft.Extensions.Caching.Memory                11.0.1       11.0.1  
+   > Microsoft.Extensions.Http                          11.0.1       11.0.1  
+   > Microsoft.Extensions.Logging.Configuration         11.0.1       11.0.1  
+   > Microsoft.NET.ILLink.Tasks                   (A)   [11.0.0, )   11.0.0  
+
+Project 'GeminiClientConsole' has the following package references
+   [net11.0]: 
+   Top-level Package                                     Requested   Resolved
+   > Microsoft.Extensions.Configuration                  11.0.1      11.0.1  
+   > Microsoft.Extensions.Configuration.UserSecrets      11.0.1      11.0.1  
+   > Microsoft.Extensions.Hosting                        11.0.1      11.0.1  
+
+Project 'GeminiMockApi' has the following package references
+   [net11.0]: 
+   Top-level Package                   Requested   Resolved
+   > Microsoft.AspNetCore.OpenApi      11.0.1      11.0.1  
+
+(A) : Auto-referenced package.
+
+real	0m1.070s
+user	0m0.861s
+sys	0m0.229s
+Restore succeeded with 1 warning(s) in 0.1s
     /home/kushal/src/dotnet/GeminiClient/GeminiClient.Tests/GeminiClient.Tests.csproj : warning NU1510: PackageReference Microsoft.Extensions.Logging.Abstractions will not be pruned. This package is automatically available and does not need to be referenced explicitly. Remove the PackageReference item.
 
-Restore failed with 1 error(s) and 1 warning(s) in 0.1s
+Build succeeded with 1 warning(s) in 0.1s
 
-real	0m0.221s
-user	0m0.109s
-sys	0m0.026s
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+
+The given project `GeminiClient.Tests` has no updates given the current sources.
+The given project `GeminiClient` has no updates given the current sources.
+The given project `GeminiClientConsole` has no updates given the current sources.
+The given project `GeminiMockApi` has no updates given the current sources.
+
+real	0m1.362s
+user	0m1.160s
+sys	0m0.253s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
