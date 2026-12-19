@@ -7,7 +7,7 @@
 
 DUMP METADATA
 ═════════════════════════════════════════════════════════════════════════════════
-  Generated at   : 2026-12-18T19:15:42-05:00
+  Generated at   : 2026-12-18T19:20:02-05:00
   Generator      : export.sh
   Host           : fedora
   User           : kushal
@@ -17,10 +17,10 @@ REPOSITORY METADATA
 ═════════════════════════════════════════════════════════════════════════════════
   Repository root: /home/kushal/src/dotnet/GeminiClient
   Branch         : main
-  Commit (full)  : 00ff5eca2c5a66a8cbb6101f8b25e388e68e7f85
-  Commit (short) : 00ff5ec
-  Commit date    : 2026-10-26 20:27:25 -0400
-  Commit message : run scripts
+  Commit (full)  : eaf68720e73007b7f9a5e3761c8e8a5876d94926
+  Commit (short) : eaf6872
+  Commit date    : 2026-12-18 19:19:46 -0500
+  Commit message : manually update to dotnet 11
   Remote origin  : git@github.com:kusl/GeminiClient.git
   Files included : 88
   Excluded path  : docs/llm/
@@ -940,14 +940,14 @@ end_of_line = crlf
   Relative path:         .github/workflows/ci.yml
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/.github/workflows/ci.yml
   Size:                  3.5 KiB (3571 bytes)
-  Last modified:         2026-09-12 21:30:15.000000000 -0400
+  Last modified:         2026-12-18 19:17:46.525590595 -0500
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 63639748
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               8b822560b630f70a3b476e83ba982c2580f21ae694bbf746089706f8fade0a57
-  Last git commit:       b7841ef 2026-09-13 06:09:22 -0400 add output
+  SHA-256:               c248a5d6bf96847a64700d56852557097743fc5a140b41ceadf3a95afbd6f28b
+  Last git commit:       eaf6872 2026-12-18 19:19:46 -0500 manually update to dotnet 11
 
 --- CONTENT ---
 name: CI
@@ -967,7 +967,7 @@ on:
       - '.gitignore'
 
 env:
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '11.0.x'
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
@@ -1100,14 +1100,14 @@ jobs:
   Relative path:         .github/workflows/continuous-release.yml
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/.github/workflows/continuous-release.yml
   Size:                  2.8 KiB (2874 bytes)
-  Last modified:         2026-07-11 05:35:44.725741539 -0400
+  Last modified:         2026-12-18 19:17:53.772850033 -0500
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 2491479
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               2ee42ab9e1bfc3a4804e011989de41183afecdd42da07c0c489b12bb171716ec
-  Last git commit:       7573048 2026-07-11 05:36:17 -0400 update CI
+  SHA-256:               790929d4861ea7952abd5d9e8ff9cb62b37a98f97b9e14d457ecf139b72a0bb6
+  Last git commit:       eaf6872 2026-12-18 19:19:46 -0500 manually update to dotnet 11
 
 --- CONTENT ---
 name: Continuous Release
@@ -1121,7 +1121,7 @@ permissions:
   contents: write
 
 env:
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '11.0.x'
   PROJECT_PATH: 'GeminiClientConsole/GeminiClientConsole.csproj'
 
 jobs:
@@ -1599,14 +1599,14 @@ launchSettings.json
   Relative path:         Directory.Build.props
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/Directory.Build.props
   Size:                  1.1 KiB (1152 bytes)
-  Last modified:         2026-09-12 18:08:06.000000000 -0400
+  Last modified:         2026-12-18 19:17:09.444382174 -0500
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 63639749
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               d5e093066903e40db9f25dfa3d33afa0211606503ee39f43a8b96635509fbee1
-  Last git commit:       b7841ef 2026-09-13 06:09:22 -0400 add output
+  SHA-256:               2f17abf6f1c25e768ac0e2274ea7c79b599430bc96caecaaba3d47ebaf50b31a
+  Last git commit:       eaf6872 2026-12-18 19:19:46 -0500 manually update to dotnet 11
 
 --- CONTENT ---
 <Project>
@@ -1624,7 +1624,7 @@ launchSettings.json
     <Authors>kusl</Authors>
     <Company>kusl</Company>
 
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -1648,23 +1648,23 @@ launchSettings.json
   File name:             Directory.Packages.props
   Relative path:         Directory.Packages.props
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/Directory.Packages.props
-  Size:                  1.8 KiB (1888 bytes)
-  Last modified:         2026-10-26 20:25:24.316235660 -0400
+  Size:                  1.8 KiB (1887 bytes)
+  Last modified:         2026-12-18 19:19:33.020267878 -0500
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 63641884
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               daf566599c5ebd928ee6866f54d713ba8d3f8beaf4d07d5e7b0afb6a05c9b574
-  Last git commit:       d96cbbd 2026-10-26 20:25:46 -0400 clean up
+  SHA-256:               111627dc26693e486c0d8414e90be2c33379cc79086bd4e638dad34a867b8277
+  Last git commit:       eaf6872 2026-12-18 19:19:46 -0500 manually update to dotnet 11
 
 --- CONTENT ---
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <MicrosoftExtensionsVersion>10.0.14</MicrosoftExtensionsVersion>
-    <XunitVersion>4.0.2</XunitVersion>
+    <MicrosoftExtensionsVersion>11.0.1</MicrosoftExtensionsVersion>
+    <XunitVersion>4.0.4</XunitVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(MicrosoftExtensionsVersion)" />
@@ -9316,19 +9316,19 @@ public static class Program
   Relative path:         README.md
   Absolute path:         /home/kushal/src/dotnet/GeminiClient/README.md
   Size:                  7.9 KiB (8082 bytes)
-  Last modified:         2026-09-12 21:30:59.000000000 -0400
+  Last modified:         2026-12-18 19:18:31.476951248 -0500
   Permissions:           -rw-r--r--
   Owner:                 kushal:kushal
   Inode:                 63639751
   Hard links:            1
   MIME type:             text/plain
-  SHA-256:               0a09481285a37e5e987b3df48bbcedab5501532e3fd3aca08a16e6e93605e9cb
-  Last git commit:       b7841ef 2026-09-13 06:09:22 -0400 add output
+  SHA-256:               e9b1bcf059688c35db3766d6ee697bfff546a67f31ef6fbf5505a2b0e180ec88
+  Last git commit:       eaf6872 2026-12-18 19:19:46 -0500 manually update to dotnet 11
 
 --- CONTENT ---
 # Gemini Client Console
 
-An interactive command-line client for Google's Gemini API, built on .NET 10. It streams responses
+An interactive command-line client for Google's Gemini API, built on .NET 11. It streams responses
 in real time, keeps multi-turn conversation context, grounds the model in your machine's real
 environment (time, OS, locale, hardware), and reports honest per-session statistics — including
 failures and how long they took.
@@ -9358,7 +9358,7 @@ failures and how long they took.
 
 ## Getting started
 
-Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+Prerequisites: the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
 
 ```bash
 git clone https://github.com/kusl/GeminiClient.git
@@ -10938,9 +10938,9 @@ echo "Run the client by typing: $SYMLINK_NAME"
 # DUMP SUMMARY
 ################################################################################
   Files dumped   : 88
-  Total size     : 306.0 KiB (313391 bytes)
+  Total size     : 306.0 KiB (313390 bytes)
   Output file    : /home/kushal/src/dotnet/GeminiClient/docs/llm/dump.txt
-  Completed at   : 2026-12-18T19:15:44-05:00
+  Completed at   : 2026-12-18T19:20:04-05:00
 ################################################################################
 # END OF DUMP
 ################################################################################
