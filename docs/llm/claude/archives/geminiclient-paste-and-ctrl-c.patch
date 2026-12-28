@@ -1,0 +1,1376 @@
+diff --git a/GeminiClient.Tests/AppRunnerTests.cs b/GeminiClient.Tests/AppRunnerTests.cs
+new file mode 100644
+index 0000000..0868ef0
+--- /dev/null
++++ b/GeminiClient.Tests/AppRunnerTests.cs
+@@ -0,0 +1,140 @@
++using GeminiClient;
++using GeminiClientConsole;
++using Microsoft.Extensions.Logging.Abstractions;
++using Microsoft.Extensions.Options;
++using Xunit;
++
++namespace GeminiClient.Tests;
++
++[Collection(QuietConsole.Collection)]
++public sealed class AppRunnerTests : IDisposable
++{
++    private readonly TempDirectory _temp = new();
++    private readonly ConversationLogger _conversationLogger;
++    private readonly StubGeminiApiClient _client = new();
++    private readonly QuietConsole _quiet = new();
++
++    public AppRunnerTests() => _conversationLogger = new ConversationLogger(_temp.Path);
++
++    public void Dispose()
++    {
++        _quiet.Dispose();
++        _conversationLogger.Dispose();
++        _temp.Dispose();
++    }
++
++    private AppRunner Create(ScriptedConsoleInput input)
++    {
++        PromptReader reader = new(input, TimeSpan.Zero);
++        ConsoleModelSelector selector = new(
++            new StubModelService(),
++            Options.Create(new GeminiApiOptions { DefaultModel = "gemini-2.5-flash" }),
++            NullLogger<ConsoleModelSelector>.Instance,
++            reader);
++
++        return new AppRunner(
++            _client,
++            new FixedEnvironmentContext(),
++            NullLogger<AppRunner>.Instance,
++            selector,
++            _conversationLogger,
++            reader);
++    }
++
++    private async Task<IReadOnlyList<string>> RunAsync(params string[] bursts)
++    {
++        using AppRunner runner = Create(ScriptedConsoleInput.Script(bursts));
++        await RunAsync(runner);
++        return _client.Prompts;
++    }
++
++    private static Task RunAsync(AppRunner runner) =>
++        runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
++
++    [Fact]
++    public async Task SingleLines_AreSentAtOnce() =>
++        Assert.Equal(["one", "two"], await RunAsync("one\n", "two\n", "exit\n", "never\n"));
++
++    [Fact]
++    public async Task PastedLines_AreSentAsOnePromptAfterEnter() =>
++        Assert.Equal(["real 6s\nuser 11s\nsys 0s"], await RunAsync("real 6s\nuser 11s\nsys 0s\n", "\n"));
++
++    [Fact]
++    public async Task HeldBlock_GrowsUntilItIsSent() =>
++        Assert.Equal(["one\ntwo\nwhat is this?"], await RunAsync("one\ntwo\n", "what is this?\n", "\n"));
++
++    [Fact]
++    public async Task HeldBlock_CanBeDiscarded() =>
++        Assert.Equal(["after"], await RunAsync("one\ntwo\n", "cancel\n", "after\n"));
++
++    [Theory]
++    [InlineData("exit\n")]
++    [InlineData("quit\n")]
++    public async Task HeldBlock_CanBeLeftWithoutSending(string reply) =>
++        Assert.Empty(await RunAsync("one\ntwo\n", reply, "never\n"));
++
++    [Fact]
++    public async Task HeldBlock_IsNotSentAtEndOfInput() =>
++        Assert.Empty(await RunAsync("one\ntwo\n"));
++
++    [Fact]
++    public async Task CommandsInsideABlock_AreText() =>
++        Assert.Equal(["context enable\nhardware\nexit"], await RunAsync("context enable\nhardware\nexit\n", "\n"));
++
++    [Fact]
++    public async Task Interrupt_CancelsTheRequestAndDiscardsWhatWasPastedMeanwhile()
++    {
++        ScriptedConsoleInput input = ScriptedConsoleInput.Script("slow\n", "after\n");
++        using AppRunner runner = Create(input);
++        _client.BeforeAnswer = async (prompt, cancellationToken) =>
++        {
++            if (prompt == "slow")
++            {
++                input.Press("one\ntwo\nthree\n");
++                runner.Interrupt();
++                await Task.Delay(Timeout.Infinite, cancellationToken);
++            }
++        };
++
++        await RunAsync(runner);
++
++        Assert.Equal(["slow", "after"], _client.Prompts);
++    }
++
++    [Fact]
++    public async Task Interrupt_EndsTheSessionWhenPressedAgain()
++    {
++        using AppRunner runner = Create(ScriptedConsoleInput.Script("slow\n", "never\n"));
++        List<bool> keptAlive = [];
++        _client.BeforeAnswer = (_, cancellationToken) =>
++        {
++            keptAlive.AddRange([runner.Interrupt(), runner.Interrupt(), runner.Interrupt()]);
++            return Task.Delay(Timeout.Infinite, cancellationToken);
++        };
++
++        await RunAsync(runner);
++
++        Assert.Equal(["slow"], _client.Prompts);
++        Assert.Equal([true, true, false], keptAlive);
++    }
++
++    [Fact]
++    public async Task InputDuringARequest_IsKeptWhenItSucceeds()
++    {
++        ScriptedConsoleInput input = ScriptedConsoleInput.Script("first\n");
++        using AppRunner runner = Create(input);
++        _client.BeforeAnswer = (prompt, _) =>
++        {
++            if (prompt == "first")
++            {
++                input.Press("second\n");
++            }
++
++            return Task.CompletedTask;
++        };
++
++        await RunAsync(runner);
++
++        Assert.Equal(["first", "second"], _client.Prompts);
++    }
++}
+diff --git a/GeminiClient.Tests/ConsoleModelSelectorTests.cs b/GeminiClient.Tests/ConsoleModelSelectorTests.cs
+index d225b12..7809e7d 100644
+--- a/GeminiClient.Tests/ConsoleModelSelectorTests.cs
++++ b/GeminiClient.Tests/ConsoleModelSelectorTests.cs
+@@ -7,10 +7,14 @@ using Xunit;
+ 
+ namespace GeminiClient.Tests;
+ 
++[Collection(QuietConsole.Collection)]
+ public sealed class ConsoleModelSelectorTests
+ {
+-    private static ConsoleModelSelector Create(StubModelService models, GeminiApiOptions options) =>
+-        new(models, Options.Create(options), NullLogger<ConsoleModelSelector>.Instance);
++    private static PromptReader Reader(params string[] bursts) =>
++        new(ScriptedConsoleInput.Script(bursts), TimeSpan.Zero);
++
++    private static ConsoleModelSelector Create(StubModelService models, GeminiApiOptions options, params string[] bursts) =>
++        new(models, Options.Create(options), NullLogger<ConsoleModelSelector>.Instance, Reader(bursts));
+ 
+     [Fact]
+     public void Constructor_RejectsMissingDependencies()
+@@ -19,11 +23,13 @@ public sealed class ConsoleModelSelectorTests
+         IOptions<GeminiApiOptions> options = Options.Create(new GeminiApiOptions());
+ 
+         Assert.Throws<ArgumentNullException>(() =>
+-            new ConsoleModelSelector(null!, options, NullLogger<ConsoleModelSelector>.Instance));
++            new ConsoleModelSelector(null!, options, NullLogger<ConsoleModelSelector>.Instance, Reader()));
++        Assert.Throws<ArgumentNullException>(() =>
++            new ConsoleModelSelector(models, null!, NullLogger<ConsoleModelSelector>.Instance, Reader()));
+         Assert.Throws<ArgumentNullException>(() =>
+-            new ConsoleModelSelector(models, null!, NullLogger<ConsoleModelSelector>.Instance));
++            new ConsoleModelSelector(models, options, null!, Reader()));
+         Assert.Throws<ArgumentNullException>(() =>
+-            new ConsoleModelSelector(models, options, null!));
++            new ConsoleModelSelector(models, options, NullLogger<ConsoleModelSelector>.Instance, null!));
+     }
+ 
+     [Theory]
+@@ -57,6 +63,17 @@ public sealed class ConsoleModelSelectorTests
+         Assert.Equal(0, models.ListCalls);
+     }
+ 
++    [Fact]
++    public async Task SelectModelInteractivelyAsync_TreatsAPasteAsOneInvalidChoice()
++    {
++        using QuietConsole quiet = new();
++        ConsoleModelSelector selector = Create(new StubModelService(), new GeminiApiOptions(), "1\n2\n3\n", "2\n");
++
++        string selected = await selector.SelectModelInteractivelyAsync(TestContext.Current.CancellationToken);
++
++        Assert.Equal(GeminiModelRanking.ForInteractiveChat(ConsoleModelSelector.FallbackModels())[1].GetModelIdentifier(), selected);
++    }
++
+     [Fact]
+     public void FallbackModels_AreStableTextModels()
+     {
+diff --git a/GeminiClient.Tests/PromptInputTests.cs b/GeminiClient.Tests/PromptInputTests.cs
+new file mode 100644
+index 0000000..45da634
+--- /dev/null
++++ b/GeminiClient.Tests/PromptInputTests.cs
+@@ -0,0 +1,43 @@
++using GeminiClientConsole;
++using Xunit;
++
++namespace GeminiClient.Tests;
++
++public sealed class PromptInputTests
++{
++    [Theory]
++    [InlineData("", "", 0)]
++    [InlineData("  \n\n ", "", 0)]
++    [InlineData("  hello  ", "hello", 1)]
++    [InlineData("\nhello\n\n", "hello", 1)]
++    [InlineData("one\ntwo", "one\ntwo", 2)]
++    [InlineData("\n    if x:\n        y\n\n", "    if x:\n        y", 2)]
++    [InlineData("one\n\nthree\n", "one\n\nthree", 3)]
++    public void From_TrimsTheEdgesAndKeepsIndentation(string raw, string expected, int lines)
++    {
++        PromptInput input = PromptInput.From(raw);
++
++        Assert.Equal(expected, input.Text);
++        Assert.Equal(lines, input.LineCount);
++        Assert.Equal(lines > 1, input.IsBlock);
++    }
++
++    [Fact]
++    public void From_RejectsNull() =>
++        Assert.Throws<ArgumentNullException>(() => PromptInput.From(null!));
++
++    [Theory]
++    [InlineData("", BlockReply.Send)]
++    [InlineData("cancel", BlockReply.Discard)]
++    [InlineData(" CANCEL ", BlockReply.Discard)]
++    [InlineData("exit", BlockReply.Exit)]
++    [InlineData("Quit", BlockReply.Exit)]
++    [InlineData("cancel the order", BlockReply.Append)]
++    [InlineData("exit\ncancel", BlockReply.Append)]
++    public void AsBlockReply_ReadsTheAnswer(string raw, BlockReply expected) =>
++        Assert.Equal(expected, PromptInput.From(raw).AsBlockReply());
++
++    [Fact]
++    public void Append_AddsANewLine() =>
++        Assert.Equal("one\ntwo\nthree", PromptInput.From("one\ntwo").Append(PromptInput.From("three")).Text);
++}
+diff --git a/GeminiClient.Tests/PromptReaderTests.cs b/GeminiClient.Tests/PromptReaderTests.cs
+new file mode 100644
+index 0000000..9fdfa33
+--- /dev/null
++++ b/GeminiClient.Tests/PromptReaderTests.cs
+@@ -0,0 +1,151 @@
++using GeminiClientConsole;
++using Xunit;
++
++namespace GeminiClient.Tests;
++
++public sealed class PromptReaderTests
++{
++    private static readonly TimeSpan s_limit = TimeSpan.FromSeconds(10);
++
++    private static PromptReader Create(ScriptedConsoleInput input) => new(input, TimeSpan.Zero);
++
++    private static async Task<string?> ReadAsync(PromptReader reader) =>
++        (await reader.ReadAsync(TestContext.Current.CancellationToken).WaitAsync(s_limit, TestContext.Current.CancellationToken))?.Text;
++
++    private static async Task BufferAsync(PromptReader reader, ScriptedConsoleInput input, string keys)
++    {
++        TaskCompletionSource work = new(TaskCreationOptions.RunContinuationsAsynchronously);
++        input.Press(keys);
++
++        Task buffering = reader.BufferWhileAsync(work.Task);
++        Assert.True(SpinWait.SpinUntil(() => !input.HasWaitingInput, s_limit));
++        Assert.False(buffering.IsCompleted);
++
++        work.SetResult();
++        await buffering.WaitAsync(s_limit, TestContext.Current.CancellationToken);
++    }
++
++    [Fact]
++    public void Constructor_RejectsNull() =>
++        Assert.Throws<ArgumentNullException>(() => new PromptReader(null!));
++
++    [Fact]
++    public async Task ReadAsync_JoinsLinesThatArriveTogether()
++    {
++        PromptReader reader = Create(ScriptedConsoleInput.Script("real\t6s\nuser\t11s\n\nsys\t0s\n", "next\n"));
++
++        Assert.Equal("real\t6s\nuser\t11s\n\nsys\t0s", await ReadAsync(reader));
++        Assert.Equal("next", await ReadAsync(reader));
++        Assert.Null(await ReadAsync(reader));
++    }
++
++    [Fact]
++    public async Task ReadAsync_WaitsForAnUnfinishedLastLine()
++    {
++        PromptReader reader = Create(ScriptedConsoleInput.Script("one\ntw", "o\n"));
++
++        Assert.Equal("one\ntwo", await ReadAsync(reader));
++    }
++
++    [Fact]
++    public async Task ReadAsync_WaitsBrieflyForTheRestOfAPaste()
++    {
++        ScriptedConsoleInput input = ScriptedConsoleInput.Script("one\n");
++        PromptReader reader = new(input, TimeSpan.FromMinutes(1));
++
++        Task<string?> read = ReadAsync(reader);
++        await Task.Delay(30, TestContext.Current.CancellationToken);
++        Assert.False(read.IsCompleted);
++
++        input.Press("two\n");
++        Assert.True(SpinWait.SpinUntil(() => !input.HasWaitingInput, s_limit));
++        input.IsInteractive = false;
++
++        Assert.Equal("one\ntwo", await read);
++    }
++
++    [Fact]
++    public async Task ReadAsync_KeepsRedirectedInputLineByLine()
++    {
++        ScriptedConsoleInput input = ScriptedConsoleInput.Script("one\ntwo\n");
++        input.IsInteractive = false;
++        PromptReader reader = Create(input);
++
++        Assert.Equal("one", await ReadAsync(reader));
++        Assert.Equal("two", await ReadAsync(reader));
++    }
++
++    [Fact]
++    public async Task ReadAsync_GivesTheNextReaderALineLeftByACancelledRead()
++    {
++        ScriptedConsoleInput input = new();
++        PromptReader reader = Create(input);
++
++        using CancellationTokenSource stop = new(TimeSpan.FromMilliseconds(50));
++        Assert.Null(await reader.ReadAsync(stop.Token));
++
++        input.Enqueue("kept\n");
++        Assert.Equal("kept", await ReadAsync(reader));
++    }
++
++    [Fact]
++    public async Task BufferWhileAsync_ReadsInputDuringTheWorkAndReturnsItAfterwards()
++    {
++        ScriptedConsoleInput input = ScriptedConsoleInput.Script();
++        PromptReader reader = Create(input);
++
++        await BufferAsync(reader, input, "one\ntwoo\b\n");
++
++        Assert.Equal("one\ntwo", await ReadAsync(reader));
++        Assert.Equal("one\ntwo\n", input.Echoed);
++    }
++
++    [Fact]
++    public async Task ReadAsync_LetsALineStartedDuringTheWorkBeEdited()
++    {
++        ScriptedConsoleInput input = new();
++        PromptReader reader = Create(input);
++        await BufferAsync(reader, input, "what iz");
++
++        Task<string?> read = ReadAsync(reader);
++        input.Press("\bs this?\n");
++
++        Assert.Equal("what is this?", await read);
++    }
++
++    [Fact]
++    public async Task BufferWhileAsync_LeavesRedirectedInputAlone()
++    {
++        ScriptedConsoleInput input = ScriptedConsoleInput.Script();
++        input.IsInteractive = false;
++        input.Press("one\n");
++        PromptReader reader = Create(input);
++
++        await reader.BufferWhileAsync(Task.Delay(30, TestContext.Current.CancellationToken));
++
++        Assert.True(input.HasWaitingInput);
++        Assert.Equal("one", await ReadAsync(reader));
++    }
++
++    [Fact]
++    public async Task BufferWhileAsync_SurfacesFailures()
++    {
++        PromptReader reader = Create(ScriptedConsoleInput.Script());
++
++        await Assert.ThrowsAsync<InvalidOperationException>(() =>
++            reader.BufferWhileAsync(Task.FromException(new InvalidOperationException("boom"))));
++    }
++
++    [Fact]
++    public async Task DiscardWaitingAsync_DropsBufferedAndWaitingInput()
++    {
++        ScriptedConsoleInput input = ScriptedConsoleInput.Script("fresh\n");
++        PromptReader reader = Create(input);
++        await BufferAsync(reader, input, "abc");
++        input.Press("de\n");
++
++        Assert.Equal(6, await reader.DiscardWaitingAsync(TestContext.Current.CancellationToken));
++        Assert.Equal(0, await reader.DiscardWaitingAsync(TestContext.Current.CancellationToken));
++        Assert.Equal("fresh", await ReadAsync(reader));
++    }
++}
+diff --git a/GeminiClient.Tests/TestDoubles.cs b/GeminiClient.Tests/TestDoubles.cs
+index 2dc4979..2208f60 100644
+--- a/GeminiClient.Tests/TestDoubles.cs
++++ b/GeminiClient.Tests/TestDoubles.cs
+@@ -1,7 +1,10 @@
++using System.Collections.Concurrent;
+ using System.Net;
++using System.Runtime.CompilerServices;
+ using System.Text;
+ using GeminiClient;
+ using GeminiClient.Models;
++using GeminiClientConsole;
+ 
+ namespace GeminiClient.Tests;
+ 
+@@ -95,6 +98,132 @@ internal sealed class StubModelService : IModelService
+         Task.FromResult(GeminiModelRanking.Recommend(Models, criteria));
+ }
+ 
++internal sealed class StubGeminiApiClient : IGeminiApiClient
++{
++    public List<string> Prompts { get; } = [];
++
++    public Func<string, CancellationToken, Task> BeforeAnswer { get; set; } = (_, _) => Task.CompletedTask;
++
++    public Task<string?> GenerateContentAsync(string modelName, string prompt, CancellationToken cancellationToken = default) =>
++        throw new NotSupportedException();
++
++    public IAsyncEnumerable<string> StreamGenerateContentAsync(string modelName, string prompt, CancellationToken cancellationToken = default) =>
++        throw new NotSupportedException();
++
++    public async Task<string?> GenerateContentAsync(string modelName, List<Content> history, CancellationToken cancellationToken = default)
++    {
++        await RecordAsync(history, cancellationToken);
++        return "answer";
++    }
++
++    public async IAsyncEnumerable<string> StreamGenerateContentAsync(
++        string modelName,
++        List<Content> history,
++        [EnumeratorCancellation] CancellationToken cancellationToken = default)
++    {
++        await RecordAsync(history, cancellationToken);
++        yield return "answer";
++    }
++
++    private Task RecordAsync(List<Content> history, CancellationToken cancellationToken)
++    {
++        string prompt = history[^1].Parts[0].Text!;
++        Prompts.Add(prompt);
++        return BeforeAnswer(prompt, cancellationToken);
++    }
++}
++
++internal sealed class ScriptedConsoleInput : IConsoleInput
++{
++    private readonly BlockingCollection<string> _later = [];
++    private readonly ConcurrentQueue<char> _waiting = new();
++    private readonly StringBuilder _echoed = new();
++
++    public bool IsInteractive { get; set; } = true;
++
++    public bool HasWaitingInput => !_waiting.IsEmpty;
++
++    public string Echoed => _echoed.ToString();
++
++    public static ScriptedConsoleInput Script(params string[] bursts)
++    {
++        ScriptedConsoleInput input = new();
++        foreach (string burst in bursts)
++        {
++            input.Enqueue(burst);
++        }
++
++        input.Close();
++        return input;
++    }
++
++    public void Enqueue(string burst) => _later.Add(burst);
++
++    public void Close() => _later.CompleteAdding();
++
++    public void Press(string keys)
++    {
++        foreach (char key in keys)
++        {
++            _waiting.Enqueue(key);
++        }
++    }
++
++    public string? ReadLine()
++    {
++        StringBuilder line = new();
++        while (true)
++        {
++            while (_waiting.TryDequeue(out char key))
++            {
++                if (key == '\n')
++                {
++                    return line.ToString();
++                }
++
++                line.Append(key);
++            }
++
++            if (!_later.TryTake(out string? burst, Timeout.Infinite))
++            {
++                return null;
++            }
++
++            Press(burst);
++        }
++    }
++
++    public ConsoleKeyInfo ReadKey()
++    {
++        if (!_waiting.TryDequeue(out char key))
++        {
++            throw new InvalidOperationException("No key is waiting.");
++        }
++
++        ConsoleKey name = key switch
++        {
++            '\n' => ConsoleKey.Enter,
++            '\b' => ConsoleKey.Backspace,
++            _ => ConsoleKey.None
++        };
++
++        return new ConsoleKeyInfo(key, name, shift: false, alt: false, control: false);
++    }
++
++    public void Echo(string text) => _echoed.Append(text);
++}
++
++internal sealed class QuietConsole : IDisposable
++{
++    public const string Collection = "Console output";
++
++    private readonly TextWriter _original = Console.Out;
++
++    public QuietConsole() => Console.SetOut(TextWriter.Null);
++
++    public void Dispose() => Console.SetOut(_original);
++}
++
+ internal sealed class TempDirectory : IDisposable
+ {
+     public TempDirectory()
+diff --git a/GeminiClientConsole/AppRunner.cs b/GeminiClientConsole/AppRunner.cs
+index c124031..115e169 100644
+--- a/GeminiClientConsole/AppRunner.cs
++++ b/GeminiClientConsole/AppRunner.cs
+@@ -16,13 +16,13 @@ public sealed class AppRunner : IDisposable
+     private readonly ILogger<AppRunner> _logger;
+     private readonly ConsoleModelSelector _modelSelector;
+     private readonly ConversationLogger _conversationLogger;
++    private readonly PromptReader _promptReader;
+ 
+     private readonly SessionStatistics _stats = new();
+     private readonly List<Content> _chatHistory = [];
+     private readonly CancellationTokenSource _appCts = new();
+ 
+-    private CancellationTokenSource? _requestCts;
+-    private volatile bool _requestInFlight;
++    private volatile CancellationTokenSource? _requestCts;
+     private bool _streamingEnabled = true;
+     private bool _disposed;
+     private string _selectedModel = DefaultModel;
+@@ -32,13 +32,15 @@ public sealed class AppRunner : IDisposable
+         IEnvironmentContextService contextService,
+         ILogger<AppRunner> logger,
+         ConsoleModelSelector modelSelector,
+-        ConversationLogger conversationLogger)
++        ConversationLogger conversationLogger,
++        PromptReader promptReader)
+     {
+         _geminiClient = geminiClient ?? throw new ArgumentNullException(nameof(geminiClient));
+         _contextService = contextService ?? throw new ArgumentNullException(nameof(contextService));
+         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+         _modelSelector = modelSelector ?? throw new ArgumentNullException(nameof(modelSelector));
+         _conversationLogger = conversationLogger ?? throw new ArgumentNullException(nameof(conversationLogger));
++        _promptReader = promptReader ?? throw new ArgumentNullException(nameof(promptReader));
+     }
+ 
+     public async Task RunAsync()
+@@ -57,22 +59,19 @@ public sealed class AppRunner : IDisposable
+ 
+             while (!_appCts.IsCancellationRequested)
+             {
+-                PrintPrompt();
+-
+-                string? input = await ReadInputAsync(_appCts.Token);
+-                if (input is null)
++                if (await ReadPromptAsync() is not { } prompt)
+                 {
+                     break;
+                 }
+ 
+-                input = input.Trim();
++                string input = prompt.Text;
+                 if (input.Length == 0)
+                 {
+                     ConsoleSafe.WriteLineColored("⚠ Prompt cannot be empty. Type a message or 'help'.", ConsoleColor.Yellow);
+                     continue;
+                 }
+ 
+-                (bool handled, bool exit) = await HandleCommandAsync(input);
++                (bool handled, bool exit) = prompt.IsBlock ? (false, false) : await HandleCommandAsync(input);
+                 if (handled)
+                 {
+                     if (exit)
+@@ -83,16 +82,7 @@ public sealed class AppRunner : IDisposable
+                     continue;
+                 }
+ 
+-                _chatHistory.Add(new Content { Role = "user", Parts = [new Part { Text = input }] });
+-
+-                if (_streamingEnabled)
+-                {
+-                    await ProcessStreamingAsync(input);
+-                }
+-                else
+-                {
+-                    await ProcessStandardAsync(input);
+-                }
++                await SendAsync(input);
+             }
+         }
+         finally
+@@ -116,22 +106,27 @@ public sealed class AppRunner : IDisposable
+         _appCts.Dispose();
+     }
+ 
+-    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
++    public bool Interrupt()
+     {
+-        e.Cancel = true;
+-
+-        if (_requestInFlight && _requestCts is not null)
++        if (_appCts.IsCancellationRequested)
+         {
+-            ConsoleSafe.WriteLineColored("\n⏹ Cancelling current request… (press Ctrl+C again to exit)", ConsoleColor.Yellow);
+-            TryCancel(_requestCts);
++            return false;
+         }
+-        else
++
++        if (_requestCts is { IsCancellationRequested: false } requestCts)
+         {
+-            ConsoleSafe.WriteLineColored("\n⏹ Shutting down…", ConsoleColor.Yellow);
+-            TryCancel(_appCts);
++            ConsoleSafe.WriteLineColored("\n⏹ Cancelling current request… (press Ctrl+C again to exit)", ConsoleColor.Yellow);
++            TryCancel(requestCts);
++            return true;
+         }
++
++        ConsoleSafe.WriteLineColored("\n⏹ Shutting down…", ConsoleColor.Yellow);
++        TryCancel(_appCts);
++        return true;
+     }
+ 
++    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e) => e.Cancel = Interrupt();
++
+     private static void TryCancel(CancellationTokenSource source)
+     {
+         try
+@@ -143,11 +138,41 @@ public sealed class AppRunner : IDisposable
+         }
+     }
+ 
+-    private static async Task<string?> ReadInputAsync(CancellationToken cancellationToken)
++    private async Task<PromptInput?> ReadPromptAsync()
+     {
+-        Task<string?> readTask = Task.Run(Console.ReadLine, CancellationToken.None);
+-        Task completed = await Task.WhenAny(readTask, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
+-        return completed == readTask ? await readTask.ConfigureAwait(false) : null;
++        PrintPrompt();
++        PromptInput? input = await _promptReader.ReadAsync(_appCts.Token);
++
++        while (input is { IsBlock: true } block)
++        {
++            PrintBlockPrompt(block);
++            if (await _promptReader.ReadAsync(_appCts.Token) is not { } reply)
++            {
++                return null;
++            }
++
++            switch (reply.AsBlockReply())
++            {
++                case BlockReply.Send:
++                    return block;
++
++                case BlockReply.Exit:
++                    return reply;
++
++                case BlockReply.Discard:
++                    _conversationLogger.LogCommand($"cancel ({block.LineCount} lines discarded)");
++                    ConsoleSafe.WriteLineColored($"🗑 Discarded {block.LineCount:N0} lines. Nothing was sent.", ConsoleColor.Yellow);
++                    PrintPrompt();
++                    input = await _promptReader.ReadAsync(_appCts.Token);
++                    break;
++
++                default:
++                    input = block.Append(reply);
++                    break;
++            }
++        }
++
++        return input;
+     }
+ 
+     private async Task<(bool Handled, bool Exit)> HandleCommandAsync(string input)
+@@ -255,24 +280,59 @@ public sealed class AppRunner : IDisposable
+         ConsoleSafe.WriteLineColored("Change it with: context enable <section> · context disable <section>", ConsoleColor.DarkGray);
+     }
+ 
+-    private async Task ProcessStreamingAsync(string prompt)
++    private async Task SendAsync(string prompt)
+     {
+-        _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: true);
++        _chatHistory.Add(new Content { Role = "user", Parts = [new Part { Text = prompt }] });
+ 
+         using CancellationTokenSource requestCts = CancellationTokenSource.CreateLinkedTokenSource(_appCts.Token);
+         _requestCts = requestCts;
+-        _requestInFlight = true;
++
++        try
++        {
++            await _promptReader.BufferWhileAsync(
++                _streamingEnabled
++                    ? ProcessStreamingAsync(prompt, requestCts.Token)
++                    : ProcessStandardAsync(prompt, requestCts.Token));
++        }
++        finally
++        {
++            _requestCts = null;
++        }
++
++        if (requestCts.IsCancellationRequested)
++        {
++            await DiscardTypedAheadAsync();
++        }
++    }
++
++    private async Task DiscardTypedAheadAsync()
++    {
++        int discarded = await _promptReader.DiscardWaitingAsync(_appCts.Token);
++        if (discarded == 0)
++        {
++            return;
++        }
++
++        _conversationLogger.LogCommand($"(discarded {discarded} characters entered during the cancelled request)");
++        _logger.LogInformation("Discarded {Characters} characters entered during the cancelled request", discarded);
++        ConsoleSafe.WriteLineColored("🗑 Discarded what was typed or pasted during the request.", ConsoleColor.Yellow);
++    }
++
++    private async Task ProcessStreamingAsync(string prompt, CancellationToken cancellationToken)
++    {
++        _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: true);
+ 
+         Stopwatch timer = Stopwatch.StartNew();
+         StringBuilder buffer = new();
+         TimeSpan? timeToFirstToken = null;
+         bool anyChunk = false;
+ 
+-        ConsoleSafe.WriteLineColored("\n╭─── Streaming Response ───╮", ConsoleColor.Cyan);
++        ConsoleSafe.WriteLineColored("\nWaiting for the model… (Ctrl+C cancels)", ConsoleColor.DarkGray);
++        ConsoleSafe.WriteLineColored("╭─── Streaming Response ───╮", ConsoleColor.Cyan);
+ 
+         try
+         {
+-            await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, requestCts.Token))
++            await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, cancellationToken))
+             {
+                 if (!anyChunk)
+                 {
+@@ -313,7 +373,7 @@ public sealed class AppRunner : IDisposable
+             _stats.Record(record);
+             DisplayMetrics("Streaming Performance", record, complete);
+         }
+-        catch (OperationCanceledException) when (requestCts.IsCancellationRequested)
++        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+         {
+             timer.Stop();
+             EndStreamFrame();
+@@ -331,28 +391,19 @@ public sealed class AppRunner : IDisposable
+             EndStreamFrame();
+             HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: true);
+         }
+-        finally
+-        {
+-            _requestInFlight = false;
+-            _requestCts = null;
+-        }
+     }
+ 
+-    private async Task ProcessStandardAsync(string prompt)
++    private async Task ProcessStandardAsync(string prompt, CancellationToken cancellationToken)
+     {
+         _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: false);
+ 
+-        using CancellationTokenSource requestCts = CancellationTokenSource.CreateLinkedTokenSource(_appCts.Token);
+-        _requestCts = requestCts;
+-        _requestInFlight = true;
+-
+         using CancellationTokenSource spinnerCts = new();
+-        Task spinner = Spinner.RunAsync("Generating…", spinnerCts.Token, showElapsed: true);
++        Task spinner = Spinner.RunAsync("Generating… (Ctrl+C cancels)", spinnerCts.Token, showElapsed: true);
+         Stopwatch timer = Stopwatch.StartNew();
+ 
+         try
+         {
+-            string? result = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, requestCts.Token);
++            string? result = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, cancellationToken);
+             timer.Stop();
+             await Spinner.StopAsync(spinnerCts, spinner);
+ 
+@@ -379,7 +430,7 @@ public sealed class AppRunner : IDisposable
+             _stats.Record(record);
+             DisplayResponse(result, record);
+         }
+-        catch (OperationCanceledException) when (requestCts.IsCancellationRequested)
++        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+         {
+             timer.Stop();
+             await Spinner.StopAsync(spinnerCts, spinner);
+@@ -397,11 +448,6 @@ public sealed class AppRunner : IDisposable
+             await Spinner.StopAsync(spinnerCts, spinner);
+             HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: false);
+         }
+-        finally
+-        {
+-            _requestInFlight = false;
+-            _requestCts = null;
+-        }
+     }
+ 
+     private void HandleCancellation(
+@@ -644,6 +690,15 @@ public sealed class AppRunner : IDisposable
+         Console.Write("> ");
+     }
+ 
++    private void PrintBlockPrompt(PromptInput block)
++    {
++        _logger.LogInformation("Holding a block of {Lines} lines, {Characters} characters", block.LineCount, block.Text.Length);
++        ConsoleSafe.WriteLineColored(
++            $"\n📋 {block.LineCount:N0} lines, {block.Text.Length:N0} characters. Enter sends them as one prompt · type or paste to add more · cancel · exit",
++            ConsoleColor.Cyan);
++        Console.Write("+ ");
++    }
++
+     private static void PrintHelp()
+     {
+         ConsoleSafe.WriteLineColored("\nAvailable commands:", ConsoleColor.Cyan);
+@@ -657,6 +712,7 @@ public sealed class AppRunner : IDisposable
+         Console.WriteLine("  stream       — toggle streaming vs. standard responses");
+         Console.WriteLine("  help / ?     — show this help");
+         Console.WriteLine("Anything else is sent to the model as a prompt.");
++        Console.WriteLine("Pasted lines are held as one prompt: Enter sends, 'cancel' discards.");
+         Console.WriteLine("Tip: press Ctrl+C to cancel a running request; again to exit.");
+     }
+ 
+diff --git a/GeminiClientConsole/ConsoleInput.cs b/GeminiClientConsole/ConsoleInput.cs
+new file mode 100644
+index 0000000..0b80b40
+--- /dev/null
++++ b/GeminiClientConsole/ConsoleInput.cs
+@@ -0,0 +1,14 @@
++namespace GeminiClientConsole;
++
++public sealed class ConsoleInput : IConsoleInput
++{
++    public bool IsInteractive => !Console.IsInputRedirected;
++
++    public bool HasWaitingInput => Console.KeyAvailable;
++
++    public string? ReadLine() => Console.ReadLine();
++
++    public ConsoleKeyInfo ReadKey() => Console.ReadKey(intercept: true);
++
++    public void Echo(string text) => Console.Write(text);
++}
+diff --git a/GeminiClientConsole/ConsoleModelSelector.cs b/GeminiClientConsole/ConsoleModelSelector.cs
+index 96aea63..4ed3cd6 100644
+--- a/GeminiClientConsole/ConsoleModelSelector.cs
++++ b/GeminiClientConsole/ConsoleModelSelector.cs
+@@ -14,16 +14,19 @@ public sealed class ConsoleModelSelector
+     private readonly IModelService _modelService;
+     private readonly GeminiApiOptions _options;
+     private readonly ILogger<ConsoleModelSelector> _logger;
++    private readonly PromptReader _promptReader;
+     private IReadOnlyList<GeminiModel> _cachedModels = [];
+ 
+     public ConsoleModelSelector(
+         IModelService modelService,
+         IOptions<GeminiApiOptions> options,
+-        ILogger<ConsoleModelSelector> logger)
++        ILogger<ConsoleModelSelector> logger,
++        PromptReader promptReader)
+     {
+         _modelService = modelService ?? throw new ArgumentNullException(nameof(modelService));
+         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
++        _promptReader = promptReader ?? throw new ArgumentNullException(nameof(promptReader));
+     }
+ 
+     public static ModelSelectionCriteria CriteriaFor(string? preference) => new()
+@@ -49,7 +52,7 @@ public sealed class ConsoleModelSelector
+ 
+     public async Task<string> SelectModelInteractivelyAsync(CancellationToken cancellationToken = default)
+     {
+-        await LoadModelsAsync(cancellationToken);
++        await _promptReader.BufferWhileAsync(LoadModelsAsync(cancellationToken));
+ 
+         string defaultName =
+             GeminiModelRanking.Recommend(_cachedModels, CriteriaFor(_options.ModelPreference))?.GetModelIdentifier()
+@@ -88,7 +91,7 @@ public sealed class ConsoleModelSelector
+                 $"Select a model (1-{_cachedModels.Count}) or press Enter for default [{defaultName}]: ",
+                 ConsoleColor.Yellow);
+ 
+-            string? input = await ReadLineWithTimeoutAsync(s_selectionTimeout, cancellationToken);
++            string? input = await ReadSelectionAsync(cancellationToken);
+ 
+             if (string.IsNullOrWhiteSpace(input))
+             {
+@@ -96,7 +99,7 @@ public sealed class ConsoleModelSelector
+                 return defaultName;
+             }
+ 
+-            if (int.TryParse(input.Trim(), out int selection) && selection >= 1 && selection <= _cachedModels.Count)
++            if (int.TryParse(input, out int selection) && selection >= 1 && selection <= _cachedModels.Count)
+             {
+                 string selected = _cachedModels[selection - 1].GetModelIdentifier();
+                 _logger.LogInformation("Model selected: {Model}", selected);
+@@ -156,22 +159,17 @@ public sealed class ConsoleModelSelector
+         _cachedModels = GeminiModelRanking.ForInteractiveChat(models);
+     }
+ 
+-    private static async Task<string?> ReadLineWithTimeoutAsync(TimeSpan timeout, CancellationToken cancellationToken)
++    private async Task<string?> ReadSelectionAsync(CancellationToken cancellationToken)
+     {
+-        Task<string?> readTask = Task.Run(Console.ReadLine, CancellationToken.None);
+-        Task timeoutTask = Task.Delay(timeout, cancellationToken);
++        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
++        timeout.CancelAfter(s_selectionTimeout);
+ 
+-        Task completed = await Task.WhenAny(readTask, timeoutTask).ConfigureAwait(false);
+-        if (completed != readTask)
++        PromptInput? input = await _promptReader.ReadAsync(timeout.Token);
++        if (input is null && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+         {
+-            if (!cancellationToken.IsCancellationRequested)
+-            {
+-                ConsoleSafe.WriteLineColored("\n⏰ Selection timed out — using default model.", ConsoleColor.Yellow);
+-            }
+-
+-            return null;
++            ConsoleSafe.WriteLineColored("\n⏰ Selection timed out — using default model.", ConsoleColor.Yellow);
+         }
+ 
+-        return await readTask.ConfigureAwait(false);
++        return input?.Text;
+     }
+ }
+diff --git a/GeminiClientConsole/IConsoleInput.cs b/GeminiClientConsole/IConsoleInput.cs
+new file mode 100644
+index 0000000..a3a8142
+--- /dev/null
++++ b/GeminiClientConsole/IConsoleInput.cs
+@@ -0,0 +1,14 @@
++namespace GeminiClientConsole;
++
++public interface IConsoleInput
++{
++    bool IsInteractive { get; }
++
++    bool HasWaitingInput { get; }
++
++    string? ReadLine();
++
++    ConsoleKeyInfo ReadKey();
++
++    void Echo(string text);
++}
+diff --git a/GeminiClientConsole/Program.cs b/GeminiClientConsole/Program.cs
+index 40ec6b9..c02ee93 100644
+--- a/GeminiClientConsole/Program.cs
++++ b/GeminiClientConsole/Program.cs
+@@ -86,6 +86,8 @@ public static class Program
+ 
+                 services.AddGeminiApiClient(section);
+                 services.AddSingleton<ConversationLogger>();
++                services.AddSingleton<IConsoleInput, ConsoleInput>();
++                services.AddSingleton<PromptReader>();
+                 services.AddTransient<ConsoleModelSelector>();
+                 services.AddTransient<AppRunner>();
+             })
+diff --git a/GeminiClientConsole/PromptInput.cs b/GeminiClientConsole/PromptInput.cs
+new file mode 100644
+index 0000000..530724b
+--- /dev/null
++++ b/GeminiClientConsole/PromptInput.cs
+@@ -0,0 +1,34 @@
++namespace GeminiClientConsole;
++
++public enum BlockReply
++{
++    Send,
++    Discard,
++    Exit,
++    Append
++}
++
++public readonly record struct PromptInput(string Text)
++{
++    public bool IsBlock => Text.Contains('\n');
++
++    public int LineCount => Text.Length == 0 ? 0 : Text.Count(c => c == '\n') + 1;
++
++    public static PromptInput From(string raw)
++    {
++        ArgumentNullException.ThrowIfNull(raw);
++
++        string trimmed = raw.Trim();
++        return new PromptInput(trimmed.Contains('\n') ? raw.TrimStart('\r', '\n').TrimEnd() : trimmed);
++    }
++
++    public PromptInput Append(PromptInput other) => new($"{Text}\n{other.Text}");
++
++    public BlockReply AsBlockReply() => Text.ToLowerInvariant() switch
++    {
++        "" => BlockReply.Send,
++        "cancel" => BlockReply.Discard,
++        "exit" or "quit" => BlockReply.Exit,
++        _ => BlockReply.Append
++    };
++}
+diff --git a/GeminiClientConsole/PromptReader.cs b/GeminiClientConsole/PromptReader.cs
+new file mode 100644
+index 0000000..336fda9
+--- /dev/null
++++ b/GeminiClientConsole/PromptReader.cs
+@@ -0,0 +1,186 @@
++using System.Diagnostics;
++using System.Text;
++
++namespace GeminiClientConsole;
++
++public sealed class PromptReader
++{
++    public static readonly TimeSpan DefaultPasteWindow = TimeSpan.FromMilliseconds(50);
++
++    private static readonly TimeSpan s_pollInterval = TimeSpan.FromMilliseconds(10);
++    private static readonly TimeSpan s_requestPollInterval = TimeSpan.FromMilliseconds(50);
++
++    private readonly IConsoleInput _input;
++    private readonly TimeSpan _pasteWindow;
++    private readonly StringBuilder _typedAhead = new();
++    private Task<string?>? _pendingLine;
++
++    public PromptReader(IConsoleInput input)
++        : this(input, DefaultPasteWindow)
++    {
++    }
++
++    public PromptReader(IConsoleInput input, TimeSpan pasteWindow)
++    {
++        _input = input ?? throw new ArgumentNullException(nameof(input));
++        _pasteWindow = pasteWindow;
++    }
++
++    private bool CanPoll => _input.IsInteractive && _pendingLine is null;
++
++    public async Task<PromptInput?> ReadAsync(CancellationToken cancellationToken = default)
++    {
++        string? line = await TakeTypedAheadAsync(cancellationToken) ?? await ReadLineAsync(cancellationToken);
++        if (line is null)
++        {
++            return null;
++        }
++
++        StringBuilder text = new(line);
++        while (await IsMoreWaitingAsync(cancellationToken))
++        {
++            string? next = await ReadLineAsync(cancellationToken);
++            if (next is null)
++            {
++                break;
++            }
++
++            text.Append('\n').Append(next);
++        }
++
++        return cancellationToken.IsCancellationRequested ? null : PromptInput.From(text.ToString());
++    }
++
++    public async Task BufferWhileAsync(Task work)
++    {
++        ArgumentNullException.ThrowIfNull(work);
++
++        while (CanPoll && !work.IsCompleted)
++        {
++            while (!work.IsCompleted && _input.HasWaitingInput)
++            {
++                BufferKey();
++            }
++
++            await Task.WhenAny(work, Task.Delay(s_requestPollInterval));
++        }
++
++        await work;
++    }
++
++    public async Task<int> DiscardWaitingAsync(CancellationToken cancellationToken = default)
++    {
++        while (await IsMoreWaitingAsync(cancellationToken))
++        {
++            BufferKey();
++        }
++
++        int discarded = _typedAhead.Length;
++        _typedAhead.Clear();
++        return discarded;
++    }
++
++    private async Task<string?> TakeTypedAheadAsync(CancellationToken cancellationToken)
++    {
++        if (_typedAhead.Length > 0)
++        {
++            _input.Echo(_typedAhead.ToString());
++        }
++
++        while (_typedAhead.Length > 0 && _typedAhead[^1] != '\n')
++        {
++            if (cancellationToken.IsCancellationRequested)
++            {
++                return null;
++            }
++
++            if (_input.HasWaitingInput)
++            {
++                _input.Echo(BufferKey());
++            }
++            else
++            {
++                await Task.Delay(s_pollInterval, CancellationToken.None);
++            }
++        }
++
++        if (_typedAhead.Length == 0)
++        {
++            return null;
++        }
++
++        string lines = _typedAhead.ToString(0, _typedAhead.Length - 1);
++        _typedAhead.Clear();
++        return lines;
++    }
++
++    private string BufferKey()
++    {
++        ConsoleKeyInfo key = _input.ReadKey();
++
++        if (key.Key == ConsoleKey.Enter || key.KeyChar is '\r' or '\n')
++        {
++            _typedAhead.Append('\n');
++            return "\n";
++        }
++
++        if (key.Key == ConsoleKey.Backspace)
++        {
++            if (_typedAhead.Length == 0 || _typedAhead[^1] == '\n')
++            {
++                return string.Empty;
++            }
++
++            _typedAhead.Length -= char.IsLowSurrogate(_typedAhead[^1]) && _typedAhead.Length > 1 ? 2 : 1;
++            return "\b \b";
++        }
++
++        if (char.IsControl(key.KeyChar) && key.KeyChar != '\t')
++        {
++            return string.Empty;
++        }
++
++        _typedAhead.Append(key.KeyChar);
++        return key.KeyChar.ToString();
++    }
++
++    private async Task<string?> ReadLineAsync(CancellationToken cancellationToken)
++    {
++        if (cancellationToken.IsCancellationRequested)
++        {
++            return null;
++        }
++
++        Task<string?> line = _pendingLine ??= Task.Run(_input.ReadLine, CancellationToken.None);
++
++        await ((Task)line).WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
++        if (!line.IsCompleted)
++        {
++            return null;
++        }
++
++        _pendingLine = null;
++        return await line;
++    }
++
++    private async Task<bool> IsMoreWaitingAsync(CancellationToken cancellationToken)
++    {
++        long started = Stopwatch.GetTimestamp();
++        while (CanPoll && !cancellationToken.IsCancellationRequested)
++        {
++            if (_input.HasWaitingInput)
++            {
++                return true;
++            }
++
++            if (Stopwatch.GetElapsedTime(started) >= _pasteWindow)
++            {
++                return false;
++            }
++
++            await Task.Delay(s_pollInterval, CancellationToken.None);
++        }
++
++        return false;
++    }
++}
+diff --git a/README.md b/README.md
+index 5cbc192..ccd4010 100644
+--- a/README.md
++++ b/README.md
+@@ -26,8 +26,9 @@ including failures and how long they took.
+   specialised (image/TTS/robotics/…) models are labelled and never chosen as the default.
+ - **Clean console, complete logs**: the console is reserved for the UI; all diagnostics go to a
+   per-session log file, so nothing interleaves with your prompts and responses.
+-- **Safe Ctrl+C**: cancels the current request without killing the app (press again at the prompt to
+-  exit); partial output is kept and a summary is always printed.
++- **Paste-safe prompt**: several pasted lines become one prompt, sent only when you press Enter.
++- **Safe Ctrl+C**: cancels the current request without killing the app (press again to exit); partial
++  output is kept and a summary is printed.
+ 
+ ## Getting started
+ 
+@@ -137,8 +138,26 @@ each shell sets on Windows. On macOS the login shell is reported and labelled as
+ | `stream` | Toggle streaming vs. standard responses |
+ | `help` / `?` | Show the command help |
+ 
+-Anything else you type is sent to the model. Press **Ctrl+C** to cancel a running request; press it
+-again at the prompt to exit.
++Anything else you type is sent to the model.
++
++### Pasting several lines
++
++Lines pasted together are held as one prompt and not sent until you answer:
++
++| Answer | Effect |
++| --- | --- |
++| Enter | Send the block as one prompt |
++| more text, typed or pasted | Add it to the block, for example your question about the output above |
++| `cancel` | Drop the block; nothing is sent |
++| `exit` / `quit` | End the session; nothing is sent |
++
++Commands inside a pasted block are treated as text. When input is piped in, each line is still its own
++prompt or command.
++
++### Stopping
++
++Press **Ctrl+C** to cancel a running request; anything typed or pasted meanwhile is discarded. Press it
++again, or press it at the prompt, to exit.
+ 
+ ## Logs and diagnostics
+ 
+@@ -161,7 +180,8 @@ contains any environment sections you enabled. To quieten it, set `Logging:LogLe
+ - **`GeminiClientConsole/`** — the interactive CLI: REPL, rendering, commands, and logging.
+ - **`GeminiMockApi/`** — a local mock of the Gemini endpoints, including on-demand error scenarios
+   (`simulate:429|quota|503|500|400|404|block`) for offline testing.
+-- **`GeminiClient.Tests/`** — xUnit tests covering the library and the console's file-facing pieces.
++- **`GeminiClient.Tests/`** — xUnit tests covering the library and the console's input handling, session
++  loop and file-facing pieces.
+ - **`Directory.Build.props` / `Directory.Packages.props`** — single source of truth for the version
+   and for dependency versions.
+ - **`global.json`** — selects the Microsoft Testing Platform runner for `dotnet test`.
+diff --git a/changelog.md b/changelog.md
+index 1e00f86..488c675 100644
+--- a/changelog.md
++++ b/changelog.md
+@@ -16,7 +16,9 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
+ - Opt-in `project` section: working directory, git branch, target framework and project file names,
+   read from files without starting `git` or `dotnet`.
+ - Releases for `linux-arm64`, `win-arm64`, `osx-arm64` and `osx-x64`.
+-- ADR-0015 (selectable environment context) and ADR-0016 (CI signals).
++- Pasted lines are held as one prompt: Enter sends, more text extends it, `cancel` drops it, `exit`
++  leaves without sending.
++- ADR-0015 (selectable environment context), ADR-0016 (CI signals) and ADR-0017 (pasted input).
+ 
+ ### Changed
+ - The machine name, user name, uptime and .NET runtime are no longer sent. The working directory and
+@@ -30,6 +32,11 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
+ - The code-quality job uses the SDK's recommended rules and now fails when it finds something.
+ 
+ ### Fixed
++- Pasting several lines sent each one as a separate request.
++- Ctrl+C started the next queued line instead of returning to the prompt, and did nothing at all while
++  a large paste was queued. It now always arrives, and cancelling discards queued input.
++- Pressing Ctrl+C twice during a request ends the session, as the message says.
++- A line typed after the model picker timed out was lost.
+ - `EnableDetailedLogging` was documented but had no effect.
+ - Log file names and timestamps followed the user's calendar, so a Thai locale produced
+   `conversation_2569-…`. They are now culture-invariant.
+diff --git a/docs/adr/0017-pasted-input-is-one-prompt.md b/docs/adr/0017-pasted-input-is-one-prompt.md
+new file mode 100644
+index 0000000..c546b51
+--- /dev/null
++++ b/docs/adr/0017-pasted-input-is-one-prompt.md
+@@ -0,0 +1,41 @@
++# ADR-0017: Pasted input is one prompt, and Ctrl+C always arrives
++
++- Status: Accepted
++- Date: 2026-12-28
++
++## Context
++
++Prompts were read with one `Console.ReadLine` call each, so pasting 200 lines of build output queued
++200 prompts. Each became its own request, with its own wait and cost.
++
++There was no way out short of closing the terminal, for two reasons:
++
++- Ctrl+C cancelled only the running request. The next queued line started another at once.
++- With more than about 4 KB queued, Ctrl+C did nothing. A terminal delivers it in order, behind the
++  unread paste, and the app read no input while a request was running.
++
++## Decision
++
++We will treat input that arrives together as one prompt, and keep reading while a request runs:
++
++- `PromptReader` joins every line that follows within 50 ms. A block of several lines is held, never
++  sent on its own: Enter sends it, more text extends it, `cancel` drops it, `exit` leaves. Lines inside
++  a block are never commands.
++- While a request runs, input is read and kept for the next prompt, so Ctrl+C is always delivered.
++  Cancelling a request discards that input.
++- Ctrl+C cancels the request, a second press ends the session, a third ends the process.
++- Redirected input keeps its meaning: one prompt per line, nothing held.
++- `IConsoleInput` is the seam over `System.Console`, as in ADR-0014.
++
++Alternatives considered:
++
++- *Bracketed paste* marks pastes exactly, but `Console.ReadLine` does not understand the markers.
++- *Our own line editor* would allow it, at the cost of the editing and history Windows provides.
++
++## Consequences
++
++- A paste costs one request at most, and only after a deliberate Enter.
++- A single line is sent 50 ms later than before.
++- A connection that stalls for more than 50 ms can split a paste. Once a block is held, the rest joins
++  it; if the split falls after the first line, that line is sent alone and the rest is held.
++- Checking for input while waiting uses under 1% of one CPU core.
+diff --git a/docs/adr/README.md b/docs/adr/README.md
+index 095b945..f70ef41 100644
+--- a/docs/adr/README.md
++++ b/docs/adr/README.md
+@@ -28,3 +28,4 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather
+ | [0014](0014-pure-seams-for-testability.md) | Pure seams for the logic worth testing | Accepted |
+ | [0015](0015-selectable-environment-context.md) | Selectable, inspectable environment context | Accepted |
+ | [0016](0016-ci-signals-that-mean-something.md) | CI signals that mean something | Accepted |
++| [0017](0017-pasted-input-is-one-prompt.md) | Pasted input is one prompt, and Ctrl+C always arrives | Accepted |
