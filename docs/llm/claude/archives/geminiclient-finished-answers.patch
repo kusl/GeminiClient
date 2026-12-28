@@ -1,0 +1,2802 @@
+diff --git a/GeminiClient.Tests/AppRunnerTests.cs b/GeminiClient.Tests/AppRunnerTests.cs
+index 0868ef0..af0b5d5 100644
+--- a/GeminiClient.Tests/AppRunnerTests.cs
++++ b/GeminiClient.Tests/AppRunnerTests.cs
+@@ -48,6 +48,13 @@ public sealed class AppRunnerTests : IDisposable
+         return _client.Prompts;
+     }
+ 
++    private string ReadLog()
++    {
++        using FileStream stream = new(_conversationLogger.GetLogFilePath(), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
++        using StreamReader reader = new(stream);
++        return reader.ReadToEnd();
++    }
++
+     private static Task RunAsync(AppRunner runner) =>
+         runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+ 
+@@ -118,6 +125,33 @@ public sealed class AppRunnerTests : IDisposable
+         Assert.Equal([true, true, false], keptAlive);
+     }
+ 
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public async Task IncompleteAnswer_StaysInTheConversationAndTheLog(bool streaming)
++    {
++        _client.FailureAfterAnswer = new GeminiApiException("cut off", GeminiErrorKind.Incomplete) { PartialText = "answer" };
++
++        await RunAsync([.. streaming ? Array.Empty<string>() : ["stream\n"], "first\n", "continue\n"]);
++
++        Assert.Equal([1, 3], _client.HistoryLengths);
++        string log = ReadLog();
++        Assert.Contains("Kind: Incomplete", log, StringComparison.Ordinal);
++        Assert.Contains("Partial Response (6 characters):", log, StringComparison.Ordinal);
++        Assert.Contains("- Incomplete: 2", log, StringComparison.Ordinal);
++        Assert.DoesNotContain("] RESPONSE", log, StringComparison.Ordinal);
++    }
++
++    [Fact]
++    public async Task FailureWithoutText_LeavesNothingInTheConversation()
++    {
++        _client.BeforeAnswer = (_, _) => throw new GeminiApiException("busy", GeminiErrorKind.ServiceUnavailable);
++
++        await RunAsync("first\n", "second\n");
++
++        Assert.Equal([1, 1], _client.HistoryLengths);
++    }
++
+     [Fact]
+     public async Task InputDuringARequest_IsKeptWhenItSucceeds()
+     {
+diff --git a/GeminiClient.Tests/ConversationLoggerTests.cs b/GeminiClient.Tests/ConversationLoggerTests.cs
+index 8dae595..a0f2a9f 100644
+--- a/GeminiClient.Tests/ConversationLoggerTests.cs
++++ b/GeminiClient.Tests/ConversationLoggerTests.cs
+@@ -149,6 +149,7 @@ public sealed class ConversationLoggerTests
+         Assert.Contains("Message: boom", text, StringComparison.Ordinal);
+         Assert.DoesNotContain("Kind:", text, StringComparison.Ordinal);
+         Assert.DoesNotContain("Original Prompt:", text, StringComparison.Ordinal);
++        Assert.DoesNotContain("Partial Response", text, StringComparison.Ordinal);
+     }
+ 
+     [Fact]
+@@ -157,12 +158,13 @@ public sealed class ConversationLoggerTests
+         using TempDirectory temp = new();
+         using ConversationLogger logger = new(temp.Path);
+ 
+-        logger.LogCancellation("gemini-2.5-flash", "abandoned prompt", TimeSpan.FromMilliseconds(750));
++        logger.LogCancellation("gemini-2.5-flash", "abandoned prompt", TimeSpan.FromMilliseconds(750), "half an answer");
+         string text = ReadAll(logger.GetLogFilePath());
+ 
+         Assert.Contains("] CANCELLED", text, StringComparison.Ordinal);
+         Assert.Contains("Elapsed Before Cancel: 750ms", text, StringComparison.Ordinal);
+         Assert.Contains("abandoned prompt", text, StringComparison.Ordinal);
++        Assert.Contains("half an answer", text, StringComparison.Ordinal);
+     }
+ 
+     [Fact]
+diff --git a/GeminiClient.Tests/GeminiAnswerTests.cs b/GeminiClient.Tests/GeminiAnswerTests.cs
+new file mode 100644
+index 0000000..b20eed0
+--- /dev/null
++++ b/GeminiClient.Tests/GeminiAnswerTests.cs
+@@ -0,0 +1,131 @@
++using GeminiClient;
++using GeminiClient.Models;
++using Xunit;
++
++namespace GeminiClient.Tests;
++
++public sealed class GeminiAnswerTests
++{
++    private static GeminiResponse Chunk(string? text, string? finishReason = null) => new()
++    {
++        Candidates =
++        [
++            new Candidate
++            {
++                Content = new Content { Parts = text is null ? [] : [new Part { Text = text }] },
++                FinishReason = finishReason
++            }
++        ]
++    };
++
++    private static GeminiAnswer Answer(params GeminiResponse[] chunks)
++    {
++        GeminiAnswer answer = new();
++        foreach (GeminiResponse chunk in chunks)
++        {
++            answer.Add(chunk);
++        }
++
++        return answer;
++    }
++
++    [Fact]
++    public void Add_CollectsTextFinishReasonAndUsage()
++    {
++        GeminiResponse last = Chunk("world", "STOP");
++        last.UsageMetadata = new UsageMetadata { ThoughtsTokenCount = 7 };
++
++        GeminiAnswer answer = Answer(Chunk("Hello "), last);
++
++        Assert.Equal("Hello world", answer.Text);
++        Assert.Equal(11, answer.Length);
++        Assert.Equal("STOP", answer.FinishReason);
++        Assert.Equal(7, answer.Usage!.ThoughtsTokenCount);
++        answer.EnsureComplete();
++    }
++
++    [Fact]
++    public void Add_JoinsPartsAndLeavesThoughtsOut()
++    {
++        GeminiResponse chunk = Chunk("one, ");
++        chunk.Candidates[0].Content!.Parts.Insert(0, new Part { Text = "hmm", Thought = true });
++        chunk.Candidates[0].Content!.Parts.Add(new Part { Text = "two" });
++
++        Assert.Equal("one, two", new GeminiAnswer().Add(chunk));
++    }
++
++    [Theory]
++    [InlineData("text", null, GeminiErrorKind.Incomplete)]
++    [InlineData("text", "FINISH_REASON_UNSPECIFIED", GeminiErrorKind.Incomplete)]
++    [InlineData("text", "MAX_TOKENS", GeminiErrorKind.Incomplete)]
++    [InlineData("text", "SAFETY", GeminiErrorKind.Incomplete)]
++    [InlineData(null, "MAX_TOKENS", GeminiErrorKind.Incomplete)]
++    [InlineData(null, "SAFETY", GeminiErrorKind.ContentBlocked)]
++    public void EnsureComplete_ReportsUnfinishedAnswersAndKeepsTheirText(string? text, string? finishReason, GeminiErrorKind expected)
++    {
++        GeminiApiException error = Assert.Throws<GeminiApiException>(Answer(Chunk(text, finishReason)).EnsureComplete);
++
++        Assert.Equal(expected, error.Kind);
++        Assert.Equal(text, error.PartialText);
++    }
++
++    [Theory]
++    [InlineData("text", "STOP")]
++    [InlineData("text", "stop")]
++    [InlineData(null, "STOP")]
++    [InlineData(null, null)]
++    public void EnsureComplete_AcceptsFinishedAndEmptyAnswers(string? text, string? finishReason)
++    {
++        GeminiAnswer answer = Answer(Chunk(text, finishReason));
++
++        answer.EnsureComplete();
++
++        Assert.Equal(text, answer.Text);
++    }
++
++    [Fact]
++    public void EnsureComplete_AcceptsADoneMarkerInsteadOfAFinishReason()
++    {
++        GeminiAnswer answer = Answer(Chunk("text"));
++        answer.MarkDone();
++
++        answer.EnsureComplete();
++    }
++
++    [Theory]
++    [InlineData("text", GeminiErrorKind.Incomplete)]
++    [InlineData(null, GeminiErrorKind.InvalidResponse)]
++    public void EnsureComplete_ReportsUnreadableParts(string? text, GeminiErrorKind expected)
++    {
++        GeminiAnswer answer = Answer(Chunk(text, "STOP"));
++        answer.MarkUnreadable();
++
++        Assert.Equal(expected, Assert.Throws<GeminiApiException>(answer.EnsureComplete).Kind);
++    }
++
++    [Fact]
++    public void Add_ReportsAnErrorSentInsteadOfAChunk()
++    {
++        GeminiAnswer answer = Answer(Chunk("half"));
++
++        GeminiApiException error = Assert.Throws<GeminiApiException>(() =>
++            answer.Add(new GeminiResponse { Error = new GeminiErrorBody { Code = 503, Status = "UNAVAILABLE" } }));
++
++        Assert.Equal(GeminiErrorKind.ServiceUnavailable, error.Kind);
++        Assert.Equal("half", error.PartialText);
++    }
++
++    [Fact]
++    public void Add_ReportsABlockedPrompt()
++    {
++        GeminiApiException error = Assert.Throws<GeminiApiException>(() =>
++            new GeminiAnswer().Add(new GeminiResponse { PromptFeedback = new PromptFeedback { BlockReason = "SAFETY" } }));
++
++        Assert.Equal(GeminiErrorKind.ContentBlocked, error.Kind);
++        Assert.Contains("SAFETY", error.Message, StringComparison.Ordinal);
++    }
++
++    [Fact]
++    public void Add_IgnoresNothing() =>
++        Assert.Empty(new GeminiAnswer().Add(null));
++}
+diff --git a/GeminiClient.Tests/GeminiApiClientTests.cs b/GeminiClient.Tests/GeminiApiClientTests.cs
+index 7d5746e..0db7392 100644
+--- a/GeminiClient.Tests/GeminiApiClientTests.cs
++++ b/GeminiClient.Tests/GeminiApiClientTests.cs
+@@ -2,6 +2,7 @@ using System.Net;
+ using System.Text.Json;
+ using GeminiClient;
+ using GeminiClient.Models;
++using Microsoft.Extensions.Logging;
+ using Microsoft.Extensions.Logging.Abstractions;
+ using Microsoft.Extensions.Options;
+ using Xunit;
+@@ -175,13 +176,17 @@ public sealed class GeminiApiClientTests
+     }
+ 
+     [Fact]
+-    public async Task GenerateContent_AcceptsMaxTokensFinishReason()
++    public async Task GenerateContent_ReportsACutOffAnswerWithItsText()
+     {
+         using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.OK, Responses.Text("partial", "MAX_TOKENS"));
+         using HttpClient http = Http(handler);
+         GeminiApiClient client = Create(http);
+ 
+-        Assert.Equal("partial", await client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
++        GeminiApiException error = await Assert.ThrowsAsync<GeminiApiException>(
++            () => client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
++
++        Assert.Equal(GeminiErrorKind.Incomplete, error.Kind);
++        Assert.Equal("partial", error.PartialText);
+     }
+ 
+     [Fact]
+@@ -201,7 +206,7 @@ public sealed class GeminiApiClientTests
+     public async Task GenerateContent_RetriesTransientFailureThenSucceeds()
+     {
+         using StubHttpMessageHandler handler = StubHttpMessageHandler.Sequence(
+-            () => StubHttpMessageHandler.Json(HttpStatusCode.TooManyRequests, Responses.RateLimited),
++            () => StubHttpMessageHandler.Json(HttpStatusCode.InternalServerError, Responses.Overloaded),
+             () => StubHttpMessageHandler.Json(HttpStatusCode.ServiceUnavailable, Responses.Overloaded),
+             () => StubHttpMessageHandler.Json(HttpStatusCode.OK, Responses.Text("recovered")));
+ 
+@@ -217,19 +222,33 @@ public sealed class GeminiApiClientTests
+     [Fact]
+     public async Task GenerateContent_StopsAfterMaxRetries()
+     {
+-        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.TooManyRequests, Responses.RateLimited);
++        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.ServiceUnavailable, Responses.Overloaded);
+         using HttpClient http = Http(handler);
+         GeminiApiClient client = Create(http, o => o.MaxRetries = 2);
+ 
+         GeminiApiException error = await Assert.ThrowsAsync<GeminiApiException>(
+             () => client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
+ 
+-        Assert.Equal(GeminiErrorKind.RateLimited, error.Kind);
++        Assert.Equal(GeminiErrorKind.ServiceUnavailable, error.Kind);
+         Assert.True(error.IsTransient);
+-        Assert.Equal(TimeSpan.FromSeconds(42), error.RetryAfter!.Value);
+         Assert.Equal(3, handler.CallCount);
+     }
+ 
++    [Fact]
++    public async Task GenerateContent_DoesNotRetryBeforeTheServerAllowsIt()
++    {
++        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.TooManyRequests, Responses.RateLimited);
++        using HttpClient http = Http(handler);
++        GeminiApiClient client = Create(http, o => o.MaxRetryDelayMilliseconds = 41_000);
++
++        GeminiApiException error = await Assert.ThrowsAsync<GeminiApiException>(
++            () => client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
++
++        Assert.Equal(GeminiErrorKind.RateLimited, error.Kind);
++        Assert.Equal(TimeSpan.FromSeconds(42), error.RetryAfter!.Value);
++        Assert.Equal(1, handler.CallCount);
++    }
++
+     [Fact]
+     public async Task GenerateContent_DoesNotRetryBadRequest()
+     {
+@@ -356,34 +375,170 @@ public sealed class GeminiApiClientTests
+             () => client.GenerateContentAsync(Model, prompt, TestContext.Current.CancellationToken));
+     }
+ 
++    private static async Task<(List<string> Chunks, GeminiApiException? Error)> ReadAsync(
++        HttpMessageHandler handler,
++        ILogger<GeminiApiClient>? logger = null)
++    {
++        using HttpClient http = Http(handler);
++        GeminiApiClient client = Create(http, logger: logger);
++        List<string> chunks = [];
++
++        try
++        {
++            await foreach (string chunk in client.StreamGenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken))
++            {
++                chunks.Add(chunk);
++            }
++
++            return (chunks, null);
++        }
++        catch (GeminiApiException ex)
++        {
++            return (chunks, ex);
++        }
++    }
++
++    private static async Task<(List<string> Chunks, GeminiApiException? Error)> ReadAsync(string body, ILogger<GeminiApiClient>? logger = null)
++    {
++        using StubHttpMessageHandler handler = new((_, _, _) => Task.FromResult(StubHttpMessageHandler.Sse(body)));
++        return await ReadAsync(handler, logger);
++    }
++
+     [Fact]
+     public async Task Stream_YieldsChunksAndIgnoresNoise()
+     {
+-        const string body = """
++        (List<string> chunks, GeminiApiException? error) = await ReadAsync($"""
+             : keep-alive
++            event: message
++            id: 1
++            retry: 5
+ 
+-            data: {"candidates":[{"content":{"parts":[{"text":"Hello "}]}}]}
++            data: {Responses.Chunk("Hello ")}
+ 
+-            data: not-json
++            data: {Responses.Chunk("world", "STOP")}
+ 
+-            data: {"candidates":[{"content":{"parts":[{"text":"world"}]}}]}
++            """);
++
++        Assert.Equal(["Hello ", "world"], chunks);
++        Assert.Null(error);
++    }
++
++    [Fact]
++    public async Task Stream_StopsAtTheDoneMarker()
++    {
++        (List<string> chunks, GeminiApiException? error) = await ReadAsync($"""
++            data: {Responses.Chunk("kept")}
+ 
+             data: [DONE]
+ 
+-            data: {"candidates":[{"content":{"parts":[{"text":"ignored"}]}}]}
+-            """;
++            data: {Responses.Chunk("ignored")}
++            """);
+ 
+-        using StubHttpMessageHandler handler = new((_, _, _) => Task.FromResult(StubHttpMessageHandler.Sse(body)));
+-        using HttpClient http = Http(handler);
+-        GeminiApiClient client = Create(http);
++        Assert.Equal("kept", Assert.Single(chunks));
++        Assert.Null(error);
++    }
+ 
+-        List<string> chunks = [];
+-        await foreach (string chunk in client.StreamGenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken))
++    [Theory]
++    [InlineData(null)]
++    [InlineData("MAX_TOKENS")]
++    [InlineData("SAFETY")]
++    public async Task Stream_ReportsAnUnfinishedAnswerAfterItsText(string? finishReason)
++    {
++        (List<string> chunks, GeminiApiException? error) = await ReadAsync(
++            $"data: {Responses.Chunk("A 1")}\n\ndata: {Responses.Chunk(string.Empty, finishReason)}\n\n");
++
++        Assert.Equal("A 1", Assert.Single(chunks));
++        Assert.Equal(GeminiErrorKind.Incomplete, error!.Kind);
++        Assert.Equal("A 1", error.PartialText);
++    }
++
++    [Theory]
++    [InlineData("data: ")]
++    [InlineData("")]
++    public async Task Stream_ReportsAnErrorSentAfterTheAnswerStarted(string prefix)
++    {
++        (List<string> chunks, GeminiApiException? error) = await ReadAsync(
++            $"data: {Responses.Chunk("half")}\n\n{prefix}{Responses.Overloaded}");
++
++        Assert.Equal("half", Assert.Single(chunks));
++        Assert.Equal(GeminiErrorKind.ServiceUnavailable, error!.Kind);
++        Assert.Equal("half", error.PartialText);
++    }
++
++    [Fact]
++    public async Task Stream_ReadsAnErrorSpreadOverSeveralLines()
++    {
++        (_, GeminiApiException? error) = await ReadAsync(Responses.RateLimited.Replace(",", ",\n  ", StringComparison.Ordinal));
++
++        Assert.Equal(GeminiErrorKind.RateLimited, error!.Kind);
++        Assert.Equal(TimeSpan.FromSeconds(42), error.RetryAfter);
++    }
++
++    [Theory]
++    [InlineData("data: ")]
++    [InlineData("")]
++    public async Task Stream_ReportsABlockedPrompt(string prefix)
++    {
++        (List<string> chunks, GeminiApiException? error) = await ReadAsync(prefix + Responses.BlockedPrompt);
++
++        Assert.Empty(chunks);
++        Assert.Equal(GeminiErrorKind.ContentBlocked, error!.Kind);
++    }
++
++    [Fact]
++    public async Task Stream_ReportsUnreadableDataAndLogsIt()
++    {
++        ListLogger<GeminiApiClient> logger = new();
++
++        (List<string> chunks, GeminiApiException? error) = await ReadAsync(
++            $"data: not-json\n\ndata: {Responses.Chunk("rest", "STOP")}\n\n",
++            logger);
++
++        Assert.Equal("rest", Assert.Single(chunks));
++        Assert.Equal(GeminiErrorKind.Incomplete, error!.Kind);
++        Assert.Contains(logger.Lines, line => line.Contains("not-json", StringComparison.Ordinal));
++    }
++
++    [Theory]
++    [InlineData(null, GeminiErrorKind.Network)]
++    [InlineData("STOP", null)]
++    public async Task Stream_KeepsTheTextWhenTheConnectionDrops(string? finishReason, GeminiErrorKind? expected)
++    {
++        using StubHttpMessageHandler handler = new((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+         {
+-            chunks.Add(chunk);
+-        }
++            Content = new StreamContent(new DroppingStream($"data: {Responses.Chunk("half", finishReason)}\n\n"))
++        }));
++
++        (List<string> chunks, GeminiApiException? error) = await ReadAsync(handler);
++
++        Assert.Equal("half", Assert.Single(chunks));
++        Assert.Equal(expected, error?.Kind);
++    }
+ 
+-        Assert.Equal(new[] { "Hello ", "world" }, chunks);
++    [Fact]
++    public async Task Stream_LogsHowTheAnswerEnded()
++    {
++        ListLogger<GeminiApiClient> logger = new();
++
++        await ReadAsync($"data: {Responses.Text("done", "MAX_TOKENS")}\n\n", logger);
++
++        Assert.Contains(logger.Lines, line => line.Contains("First text from gemini-2.5-flash", StringComparison.Ordinal));
++        Assert.Contains(logger.Lines, line => line.Contains("finish reason MAX_TOKENS, 1 chunk(s), 4 character(s)", StringComparison.Ordinal));
++        Assert.Contains(logger.Lines, line => line.Contains("thinking 5", StringComparison.Ordinal));
++    }
++
++    [Fact]
++    public async Task Failures_AreLoggedWithTheServerMessageButNotTheKey()
++    {
++        ListLogger<GeminiApiClient> logger = new();
++        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(
++            HttpStatusCode.Forbidden,
++            """{"error":{"code":403,"message":"Consumer 'api_key:test-key' has been suspended.","status":"PERMISSION_DENIED"}}""");
++
++        await ReadAsync(handler, logger);
++
++        Assert.Contains(logger.Lines, line => line.Contains("has been suspended", StringComparison.Ordinal));
++        Assert.DoesNotContain(logger.Lines, line => line.Contains("test-key", StringComparison.Ordinal));
+     }
+ 
+     [Fact]
+@@ -432,7 +587,8 @@ public sealed class GeminiApiClientTests
+     private static GeminiApiClient Create(
+         HttpClient http,
+         Action<GeminiApiOptions>? configure = null,
+-        IEnvironmentContextService? context = null)
++        IEnvironmentContextService? context = null,
++        ILogger<GeminiApiClient>? logger = null)
+     {
+         GeminiApiOptions options = new()
+         {
+@@ -449,7 +605,7 @@ public sealed class GeminiApiClientTests
+         return new GeminiApiClient(
+             http,
+             Options.Create(options),
+-            NullLogger<GeminiApiClient>.Instance,
++            logger ?? NullLogger<GeminiApiClient>.Instance,
+             context ?? new FixedEnvironmentContext());
+     }
+ }
+diff --git a/GeminiClient.Tests/GeminiErrorParserTests.cs b/GeminiClient.Tests/GeminiErrorParserTests.cs
+index e506c5f..6dbe4fb 100644
+--- a/GeminiClient.Tests/GeminiErrorParserTests.cs
++++ b/GeminiClient.Tests/GeminiErrorParserTests.cs
+@@ -95,6 +95,28 @@ public sealed class GeminiErrorParserTests
+         Assert.Same(inner, error.InnerException);
+     }
+ 
++    [Theory]
++    [InlineData("42s", "about 42s.")]
++    [InlineData("63863s", "about 17h 44m.")]
++    public void FromHttpResponse_DescribesTheWaitInReadableUnits(string delay, string expected)
++    {
++        string body = Responses.RateLimited.Replace("\"42s\"", $"\"{delay}\"", StringComparison.Ordinal);
++
++        Assert.Contains(expected, GeminiErrorParser.FromHttpResponse(HttpStatusCode.TooManyRequests, body).Message, StringComparison.Ordinal);
++    }
++
++    [Theory]
++    [InlineData(503, GeminiErrorKind.ServiceUnavailable)]
++    [InlineData(429, GeminiErrorKind.RateLimited)]
++    [InlineData(0, GeminiErrorKind.ServerError)]
++    public void FromAnswer_MapsTheCodeInTheBody(int code, GeminiErrorKind expected)
++    {
++        GeminiApiException error = GeminiErrorParser.FromAnswer(new GeminiErrorBody { Code = code }, "half");
++
++        Assert.Equal(expected, error.Kind);
++        Assert.Equal("half", error.PartialText);
++    }
++
+     [Fact]
+     public void FromHttpResponse_ExplainsNotFound()
+     {
+@@ -102,6 +124,7 @@ public sealed class GeminiErrorParserTests
+ 
+         Assert.Equal(GeminiErrorKind.NotFound, error.Kind);
+         Assert.Contains("not found", error.Message, StringComparison.OrdinalIgnoreCase);
++        Assert.Contains("Model not found.", error.Message, StringComparison.Ordinal);
+     }
+ 
+     [Theory]
+diff --git a/GeminiClient.Tests/GeminiModelRankingTests.cs b/GeminiClient.Tests/GeminiModelRankingTests.cs
+index ed649c4..4d0f60e 100644
+--- a/GeminiClient.Tests/GeminiModelRankingTests.cs
++++ b/GeminiClient.Tests/GeminiModelRankingTests.cs
+@@ -25,6 +25,8 @@ public sealed class GeminiModelRankingTests
+     [InlineData("gemini-2.5-flash-tts", true)]
+     [InlineData("text-embedding-004", true)]
+     [InlineData("gemini-robotics-er", true)]
++    [InlineData("gemini-3.5-transcribe", true)]
++    [InlineData("gemini-omni-1.2-flash", true)]
+     [InlineData("gemini-2.5-flash", false)]
+     [InlineData("gemma-3-27b-it", false)]
+     public void IsSpecialised_FlagsNonTextModels(string id, bool expected) =>
+@@ -63,6 +65,23 @@ public sealed class GeminiModelRankingTests
+         Assert.Equal("text-embedding-004", ordered[^1].GetModelIdentifier());
+     }
+ 
++    [Fact]
++    public void ForInteractiveChat_RanksNewerVersionsFirst()
++    {
++        string[] expected =
++        [
++            "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite",
++            "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest",
++            "gemini-4-hydrogen", "gemini-2.5-pro", "gemma-4-31b-it", "gemini-3-flash-preview",
++            "gemini-omni-1.2-flash", "gemini-3.5-transcribe"
++        ];
++
++        Assert.Equal(
++            expected,
++            GeminiModelRanking.ForInteractiveChat(expected.Order(StringComparer.Ordinal).Select(id => Model(id)))
++                .Select(m => m.GetModelIdentifier()));
++    }
++
+     [Fact]
+     public void ForInteractiveChat_DropsModelsWithoutNames()
+     {
+@@ -109,11 +128,17 @@ public sealed class GeminiModelRankingTests
+     }
+ 
+     [Theory]
+-    [InlineData("gemini-3.5-pro", 55)]
++    [InlineData("gemini-4-hydrogen", 70)]
++    [InlineData("gemini-3.8-flash", 66)]
++    [InlineData("gemini-3.5-pro", 60)]
++    [InlineData("gemini-3-flash-preview", 50)]
+     [InlineData("gemini-2.5-flash", 40)]
+     [InlineData("gemini-2.0-flash", 30)]
+     [InlineData("gemini-1.5-pro", 20)]
+-    [InlineData("gemma-it", 0)]
++    [InlineData("gemini-2.5-computer-use-preview-10-2025", 40)]
++    [InlineData("gemini-exp-1206", 0)]
++    [InlineData("gemini-flash-latest", 0)]
++    [InlineData("gemma-4-31b-it", 0)]
+     public void VersionScore_WeightsNewerFamiliesHigher(string id, int expected) =>
+         Assert.Equal(expected, GeminiModelRanking.VersionScore(id));
+ 
+diff --git a/GeminiClient.Tests/GeminiRetryPolicyTests.cs b/GeminiClient.Tests/GeminiRetryPolicyTests.cs
+index 1c56998..1f9b9a4 100644
+--- a/GeminiClient.Tests/GeminiRetryPolicyTests.cs
++++ b/GeminiClient.Tests/GeminiRetryPolicyTests.cs
+@@ -22,6 +22,17 @@ public sealed class GeminiRetryPolicyTests
+     public void ComputeDelay_CapsExponentialGrowth() =>
+         Assert.Equal(OneMinute, GeminiRetryPolicy.ComputeDelay(20, null, OneSecond, OneMinute, jitter: 0));
+ 
++    [Theory]
++    [InlineData(null, true)]
++    [InlineData(42d, true)]
++    [InlineData(60d, true)]
++    [InlineData(61d, false)]
++    [InlineData(63_863d, false)]
++    public void CanWaitFor_RejectsWaitsBeyondTheCeiling(double? suggestedSeconds, bool expected) =>
++        Assert.Equal(
++            expected,
++            GeminiRetryPolicy.CanWaitFor(suggestedSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, OneMinute));
++
+     [Fact]
+     public void ComputeDelay_AddsBoundedJitter()
+     {
+diff --git a/GeminiClient.Tests/PromptReaderTests.cs b/GeminiClient.Tests/PromptReaderTests.cs
+index 9fdfa33..4070022 100644
+--- a/GeminiClient.Tests/PromptReaderTests.cs
++++ b/GeminiClient.Tests/PromptReaderTests.cs
+@@ -136,6 +136,20 @@ public sealed class PromptReaderTests
+             reader.BufferWhileAsync(Task.FromException(new InvalidOperationException("boom"))));
+     }
+ 
++    [Fact]
++    public async Task BufferWhileAsync_SurfacesFailuresThatHappenWhileItWaits()
++    {
++        PromptReader reader = Create(ScriptedConsoleInput.Script());
++        TaskCompletionSource work = new(TaskCreationOptions.RunContinuationsAsynchronously);
++
++        Task buffering = reader.BufferWhileAsync(work.Task);
++        await Task.Delay(120, TestContext.Current.CancellationToken);
++        Assert.False(buffering.IsCompleted);
++        work.SetException(new InvalidOperationException("boom"));
++
++        await Assert.ThrowsAsync<InvalidOperationException>(() => buffering.WaitAsync(s_limit, TestContext.Current.CancellationToken));
++    }
++
+     [Fact]
+     public async Task DiscardWaitingAsync_DropsBufferedAndWaitingInput()
+     {
+diff --git a/GeminiClient.Tests/SessionStatisticsTests.cs b/GeminiClient.Tests/SessionStatisticsTests.cs
+index 13577d4..5317bbf 100644
+--- a/GeminiClient.Tests/SessionStatisticsTests.cs
++++ b/GeminiClient.Tests/SessionStatisticsTests.cs
+@@ -38,7 +38,6 @@ public sealed class SessionStatisticsTests
+         Assert.Null(stats.SlowestSuccessTime);
+         Assert.Null(stats.AverageFailureTime);
+         Assert.Null(stats.AverageTimeToFirstToken);
+-        Assert.Equal(TimeSpan.Zero, stats.SessionDuration);
+         Assert.Empty(stats.FailureCategories);
+         Assert.Empty(stats.ModelUsage);
+     }
+@@ -146,11 +145,28 @@ public sealed class SessionStatisticsTests
+     }
+ 
+     [Fact]
+-    public void SessionDuration_GrowsFromFirstRecord()
++    public void SessionDuration_CountsFromTheStartOfTheSession()
+     {
+-        SessionStatistics stats = new();
++        SessionStatistics stats = new(DateTimeOffset.Now.AddMinutes(-5));
+         stats.Record(Record(RequestOutcome.Success));
+ 
+-        Assert.True(stats.SessionDuration >= TimeSpan.Zero);
++        Assert.InRange(stats.SessionDuration, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(6));
++    }
++
++    [Fact]
++    public void TokensPerSecond_LeavesTheWaitForTheFirstTokenOut()
++    {
++        RequestRecord record = Record(RequestOutcome.Success, seconds: 626, firstToken: 624, responseLength: 1_565);
++
++        Assert.Equal(TimeSpan.FromSeconds(2), record.WritingTime);
++        Assert.Equal(195.5d, record.TokensPerSecond!.Value, 3);
+     }
++
++    [Fact]
++    public void TokensPerSecond_IsUnknownWhenTheAnswerArrivesAtOnce() =>
++        Assert.Null(Record(RequestOutcome.Success, seconds: 171.01, firstToken: 171, responseLength: 724).TokensPerSecond);
++
++    [Fact]
++    public void TokensPerSecond_UsesTheWholeTimeWithoutStreaming() =>
++        Assert.Equal(25d, Record(RequestOutcome.Success, seconds: 4, responseLength: 400).TokensPerSecond!.Value, 3);
+ }
+diff --git a/GeminiClient.Tests/SpinnerTests.cs b/GeminiClient.Tests/SpinnerTests.cs
+new file mode 100644
+index 0000000..bbd9530
+--- /dev/null
++++ b/GeminiClient.Tests/SpinnerTests.cs
+@@ -0,0 +1,29 @@
++using GeminiClientConsole;
++using Xunit;
++
++namespace GeminiClient.Tests;
++
++public sealed class SpinnerTests
++{
++    [Theory]
++    [InlineData(0, 1.25, "⠋ Waiting [00:01.2]")]
++    [InlineData(11, 624, "⠙ Waiting [10:24.0]")]
++    [InlineData(0, 4_503, "⠋ Waiting [75:03.0]")]
++    public void Render_ShowsMinutesAndSeconds(int frame, double seconds, string expected) =>
++        Assert.Equal(expected, Spinner.Render(frame, "Waiting", TimeSpan.FromSeconds(seconds), 80));
++
++    [Fact]
++    public void Render_LeavesTheTimeOutUnlessAsked() =>
++        Assert.Equal("⠋ Waiting", Spinner.Render(0, "Waiting", null, 80));
++
++    [Theory]
++    [InlineData(5)]
++    [InlineData(30)]
++    [InlineData(50)]
++    public void Render_StaysOnOneLine(int width)
++    {
++        string line = Spinner.Render(0, "Waiting for the model… (Ctrl+C cancels)", TimeSpan.FromSeconds(1), width);
++
++        Assert.InRange(line.Length, 0, Math.Max(width - 1, 14));
++    }
++}
+diff --git a/GeminiClient.Tests/SseEventReaderTests.cs b/GeminiClient.Tests/SseEventReaderTests.cs
+index 33083f2..f63fefe 100644
+--- a/GeminiClient.Tests/SseEventReaderTests.cs
++++ b/GeminiClient.Tests/SseEventReaderTests.cs
+@@ -42,6 +42,20 @@ public sealed class SseEventReaderTests
+         Assert.Equal(string.Empty, data);
+     }
+ 
++    [Theory]
++    [InlineData(null, true)]
++    [InlineData("", true)]
++    [InlineData(": keep-alive", true)]
++    [InlineData("data:", true)]
++    [InlineData("event: message", true)]
++    [InlineData("id: 7", true)]
++    [InlineData("retry: 100", true)]
++    [InlineData("{", false)]
++    [InlineData("  \"id\": 7", false)]
++    [InlineData("<html>", false)]
++    public void IsField_TellsSseLinesFromOtherContent(string? line, bool expected) =>
++        Assert.Equal(expected, SseEventReader.IsField(line));
++
+     [Theory]
+     [InlineData("[DONE]", true)]
+     [InlineData("  [DONE]  ", true)]
+diff --git a/GeminiClient.Tests/TestDoubles.cs b/GeminiClient.Tests/TestDoubles.cs
+index 2208f60..813ea85 100644
+--- a/GeminiClient.Tests/TestDoubles.cs
++++ b/GeminiClient.Tests/TestDoubles.cs
+@@ -5,6 +5,7 @@ using System.Text;
+ using GeminiClient;
+ using GeminiClient.Models;
+ using GeminiClientConsole;
++using Microsoft.Extensions.Logging;
+ 
+ namespace GeminiClient.Tests;
+ 
+@@ -102,6 +103,10 @@ internal sealed class StubGeminiApiClient : IGeminiApiClient
+ {
+     public List<string> Prompts { get; } = [];
+ 
++    public List<int> HistoryLengths { get; } = [];
++
++    public Exception? FailureAfterAnswer { get; set; }
++
+     public Func<string, CancellationToken, Task> BeforeAnswer { get; set; } = (_, _) => Task.CompletedTask;
+ 
+     public Task<string?> GenerateContentAsync(string modelName, string prompt, CancellationToken cancellationToken = default) =>
+@@ -113,7 +118,7 @@ internal sealed class StubGeminiApiClient : IGeminiApiClient
+     public async Task<string?> GenerateContentAsync(string modelName, List<Content> history, CancellationToken cancellationToken = default)
+     {
+         await RecordAsync(history, cancellationToken);
+-        return "answer";
++        return FailureAfterAnswer is null ? "answer" : throw FailureAfterAnswer;
+     }
+ 
+     public async IAsyncEnumerable<string> StreamGenerateContentAsync(
+@@ -123,12 +128,18 @@ internal sealed class StubGeminiApiClient : IGeminiApiClient
+     {
+         await RecordAsync(history, cancellationToken);
+         yield return "answer";
++
++        if (FailureAfterAnswer is not null)
++        {
++            throw FailureAfterAnswer;
++        }
+     }
+ 
+     private Task RecordAsync(List<Content> history, CancellationToken cancellationToken)
+     {
+         string prompt = history[^1].Parts[0].Text!;
+         Prompts.Add(prompt);
++        HistoryLengths.Add(history.Count);
+         return BeforeAnswer(prompt, cancellationToken);
+     }
+ }
+@@ -213,6 +224,32 @@ internal sealed class ScriptedConsoleInput : IConsoleInput
+     public void Echo(string text) => _echoed.Append(text);
+ }
+ 
++internal sealed class ListLogger<T> : ILogger<T>
++{
++    public List<string> Lines { get; } = [];
++
++    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
++
++    public bool IsEnabled(LogLevel logLevel) => true;
++
++    public void Log<TState>(
++        LogLevel logLevel,
++        EventId eventId,
++        TState state,
++        Exception? exception,
++        Func<TState, Exception?, string> formatter) =>
++        Lines.Add(formatter(state, exception));
++}
++
++internal sealed class DroppingStream(string content) : MemoryStream(Encoding.UTF8.GetBytes(content))
++{
++    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
++    {
++        int read = await base.ReadAsync(buffer, cancellationToken);
++        return read > 0 ? read : throw new HttpIOException(HttpRequestError.ResponseEnded);
++    }
++}
++
+ internal sealed class QuietConsole : IDisposable
+ {
+     public const string Collection = "Console output";
+@@ -274,9 +311,14 @@ internal static class Responses
+ 
+     public static string Text(string text, string finishReason = "STOP") =>
+         $$$"""
+-        {"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"finishReason":"{{{finishReason}}}","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":20,"totalTokenCount":30}}
++        {"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"finishReason":"{{{finishReason}}}","index":0}],"usageMetadata":{"promptTokenCount":10,"thoughtsTokenCount":5,"candidatesTokenCount":20,"totalTokenCount":35}}
+         """;
+ 
++    public static string Chunk(string text, string? finishReason = null) =>
++        finishReason is null
++            ? $$$"""{"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"index":0}]}"""
++            : $$$"""{"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"finishReason":"{{{finishReason}}}","index":0}]}""";
++
+     public static string Withheld(string finishReason) =>
+         $$$"""{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"{{{finishReason}}}","index":0}]}""";
+ }
+diff --git a/GeminiClient/GeminiAnswer.cs b/GeminiClient/GeminiAnswer.cs
+new file mode 100644
+index 0000000..42ae88b
+--- /dev/null
++++ b/GeminiClient/GeminiAnswer.cs
+@@ -0,0 +1,107 @@
++using System.Text;
++using GeminiClient.Models;
++
++namespace GeminiClient;
++
++public sealed class GeminiAnswer
++{
++    public const string StopReason = "STOP";
++    public const string OutputLimitReason = "MAX_TOKENS";
++    public const string UnspecifiedReason = "FINISH_REASON_UNSPECIFIED";
++
++    private readonly StringBuilder _text = new();
++    private bool _doneMarkerSeen;
++
++    public string? Text => _text.Length == 0 ? null : _text.ToString();
++
++    public int Length => _text.Length;
++
++    public string? FinishReason { get; private set; }
++
++    public UsageMetadata? Usage { get; private set; }
++
++    public int UnreadableParts { get; private set; }
++
++    public string Add(GeminiResponse? response)
++    {
++        if (response?.Error is { } error)
++        {
++            throw GeminiErrorParser.FromAnswer(error, Text);
++        }
++
++        Usage = response?.UsageMetadata ?? Usage;
++
++        Candidate? candidate = response?.Candidates?.FirstOrDefault();
++        if (candidate is null)
++        {
++            ThrowIfPromptBlocked(response?.PromptFeedback?.BlockReason);
++            return string.Empty;
++        }
++
++        if (!string.IsNullOrEmpty(candidate.FinishReason) && !Is(candidate.FinishReason, UnspecifiedReason))
++        {
++            FinishReason = candidate.FinishReason;
++        }
++
++        string text = string.Concat((candidate.Content?.Parts ?? []).Where(part => part.Thought != true).Select(part => part.Text));
++        _text.Append(text);
++        return text;
++    }
++
++    public void MarkDone() => _doneMarkerSeen = true;
++
++    public void MarkUnreadable() => UnreadableParts++;
++
++    public void EnsureComplete()
++    {
++        if (FindProblem() is { } problem)
++        {
++            throw new GeminiApiException(problem.Message, problem.Kind) { PartialText = Text };
++        }
++    }
++
++    private (string Message, GeminiErrorKind Kind)? FindProblem()
++    {
++        bool hasText = _text.Length > 0;
++
++        if (Is(FinishReason, OutputLimitReason))
++        {
++            return (
++                hasText
++                    ? "The answer was cut off at the model's output limit, which includes its thinking."
++                    : "The model spent its whole output limit on thinking and wrote no answer.",
++                GeminiErrorKind.Incomplete);
++        }
++
++        if (FinishReason is not null && !Is(FinishReason, StopReason))
++        {
++            return hasText
++                ? ($"The answer was cut off (finish reason: {FinishReason}).", GeminiErrorKind.Incomplete)
++                : ($"The response was withheld (finish reason: {FinishReason}).", GeminiErrorKind.ContentBlocked);
++        }
++
++        if (UnreadableParts > 0)
++        {
++            return hasText
++                ? ("Part of the answer could not be read and is missing.", GeminiErrorKind.Incomplete)
++                : ("The API returned a response that could not be parsed.", GeminiErrorKind.InvalidResponse);
++        }
++
++        return hasText && FinishReason is null && !_doneMarkerSeen
++            ? ("The answer ended before the model finished it.", GeminiErrorKind.Incomplete)
++            : null;
++    }
++
++    private static void ThrowIfPromptBlocked(string? reason)
++    {
++        if (!string.IsNullOrEmpty(reason))
++        {
++            throw new GeminiApiException(
++                $"The prompt was blocked by the API (reason: {reason}). Try rephrasing your request.",
++                GeminiErrorKind.ContentBlocked);
++        }
++    }
++
++    private static bool Is(string? reason, string expected) =>
++        string.Equals(reason, expected, StringComparison.OrdinalIgnoreCase);
++}
+diff --git a/GeminiClient/GeminiApiClient.cs b/GeminiClient/GeminiApiClient.cs
+index 76f2274..9fb9cc8 100644
+--- a/GeminiClient/GeminiApiClient.cs
++++ b/GeminiClient/GeminiApiClient.cs
+@@ -1,3 +1,4 @@
++using System.Diagnostics;
+ using System.Net;
+ using System.Net.Http.Headers;
+ using System.Runtime.CompilerServices;
+@@ -16,6 +17,9 @@ public sealed class GeminiApiClient : IGeminiApiClient
+ 
+     private const string TimeoutMessage = "The request timed out before the server responded.";
+     private const string NetworkMessage = "Could not reach the Gemini API. Check your internet connection.";
++    private const string ConnectionLostMessage = "The connection was lost while the answer was arriving.";
++    private const int MaxUnframedLength = 100_000;
++    private const int MaxLoggedLength = 2_000;
+ 
+     private readonly HttpClient _httpClient;
+     private readonly GeminiApiOptions _options;
+@@ -63,6 +67,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
+ 
+         Uri requestUri = BuildRequestUri(modelName, GenerateContentMethod, sse: false);
+         string json = SerializeRequest(modelName, history);
++        long started = Stopwatch.GetTimestamp();
+ 
+         using CancellationTokenSource timeout = CreateLinkedTimeout(cancellationToken, out CancellationToken effective);
+ 
+@@ -90,11 +95,17 @@ public sealed class GeminiApiClient : IGeminiApiClient
+                 innerException: ex);
+         }
+ 
+-        ThrowIfBlocked(parsed);
+-        LogUsage(parsed);
+-
+-        _logger.LogInformation("Received response from {Model}", modelName);
+-        return parsed?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
++        GeminiAnswer answer = new();
++        try
++        {
++            answer.Add(parsed);
++            answer.EnsureComplete();
++            return answer.Text;
++        }
++        finally
++        {
++            LogAnswer(GenerateContentMethod, modelName, answer, started, chunks: 1);
++        }
+     }
+ 
+     public async IAsyncEnumerable<string> StreamGenerateContentAsync(
+@@ -107,47 +118,72 @@ public sealed class GeminiApiClient : IGeminiApiClient
+ 
+         Uri requestUri = BuildRequestUri(modelName, StreamGenerateContentMethod, sse: true);
+         string json = SerializeRequest(modelName, history);
++        long started = Stopwatch.GetTimestamp();
+ 
+         _logger.LogInformation("Opening stream to {Model} with {Count} history item(s)", modelName, history.Count);
+ 
+-        HttpResponseMessage response = await SendWithRetryAsync(
++        using HttpResponseMessage response = await SendWithRetryAsync(
+             () => CreateSseRequest(requestUri, json),
+             HttpCompletionOption.ResponseHeadersRead,
+             StreamGenerateContentMethod,
+             cancellationToken,
+             cancellationToken);
+ 
+-        using (response)
+-        using (Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken))
+-        using (StreamReader reader = new(stream, Encoding.UTF8))
++        using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
++        using StreamReader reader = new(stream, Encoding.UTF8);
++
++        GeminiAnswer answer = new();
++        StringBuilder unframed = new();
++        int chunks = 0;
++
++        try
+         {
+-            while (true)
++            while (await ReadStreamLineAsync(reader, answer, cancellationToken) is { } line)
+             {
+-                string? line = await reader.ReadLineAsync(cancellationToken);
+-                if (line is null)
+-                {
+-                    break;
+-                }
+-
+                 if (!SseEventReader.TryGetData(line, out string payload))
+                 {
++                    if (!SseEventReader.IsField(line) && unframed.Length < MaxUnframedLength)
++                    {
++                        unframed.AppendLine(line);
++                    }
++
+                     continue;
+                 }
+ 
+                 if (SseEventReader.IsDone(payload))
+                 {
++                    answer.MarkDone();
+                     break;
+                 }
+ 
+-                string? chunk = TryExtractChunk(payload);
+-                if (!string.IsNullOrEmpty(chunk))
++                string text = AddChunk(answer, payload);
++                if (text.Length == 0)
+                 {
+-                    yield return chunk;
++                    continue;
+                 }
++
++                if (++chunks == 1)
++                {
++                    _logger.LogInformation(
++                        "First text from {Model} after {Elapsed}",
++                        modelName, Formatting.Elapsed(Stopwatch.GetElapsedTime(started)));
++                }
++
++                yield return text;
++            }
++
++            if (unframed.Length > 0 && AddChunk(answer, unframed.ToString()) is { Length: > 0 } remainder)
++            {
++                chunks++;
++                yield return remainder;
+             }
+-        }
+ 
+-        _logger.LogInformation("Stream completed for {Model}", modelName);
++            answer.EnsureComplete();
++        }
++        finally
++        {
++            LogAnswer(StreamGenerateContentMethod, modelName, answer, started, chunks);
++        }
+     }
+ 
+     private Uri BuildRequestUri(string modelName, string method, bool sse)
+@@ -207,6 +243,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
+             callerToken.ThrowIfCancellationRequested();
+             lastError = null;
+ 
++            long started = Stopwatch.GetTimestamp();
+             HttpResponseMessage? response = null;
+             using (HttpRequestMessage request = requestFactory())
+             {
+@@ -232,23 +269,32 @@ public sealed class GeminiApiClient : IGeminiApiClient
+             {
+                 if (response.IsSuccessStatusCode)
+                 {
++                    _logger.LogDebug(
++                        "{Operation} attempt {Attempt}/{Max} answered HTTP {Code} after {Elapsed}",
++                        operation, attempt, maxAttempts, (int)response.StatusCode, Formatting.Elapsed(Stopwatch.GetElapsedTime(started)));
+                     return response;
+                 }
+ 
+-                string errorBody = await ReadBodyAsync(response, effectiveToken);
++                string errorBody = Redact(await ReadBodyAsync(response, effectiveToken));
+                 HttpStatusCode status = response.StatusCode;
+                 response.Dispose();
+ 
+                 lastError = GeminiErrorParser.FromHttpResponse(status, errorBody);
+                 _logger.LogDebug(
+-                    "{Operation} attempt {Attempt}/{Max} failed: HTTP {Code} ({Kind})",
+-                    operation, attempt, maxAttempts, (int)status, lastError.Kind);
++                    "{Operation} attempt {Attempt}/{Max} failed after {Elapsed}: HTTP {Code} ({Kind}): {Body}",
++                    operation,
++                    attempt,
++                    maxAttempts,
++                    Formatting.Elapsed(Stopwatch.GetElapsedTime(started)),
++                    (int)status,
++                    lastError.Kind,
++                    Formatting.Truncate(errorBody, MaxLoggedLength));
+             }
+             else
+             {
+                 _logger.LogDebug(
+-                    "{Operation} attempt {Attempt}/{Max} failed: {Kind}",
+-                    operation, attempt, maxAttempts, lastError!.Kind);
++                    "{Operation} attempt {Attempt}/{Max} failed after {Elapsed}: {Kind}",
++                    operation, attempt, maxAttempts, Formatting.Elapsed(Stopwatch.GetElapsedTime(started)), lastError!.Kind);
+             }
+ 
+             bool canRetry = attempt < maxAttempts && lastError!.IsTransient && !callerToken.IsCancellationRequested;
+@@ -257,6 +303,14 @@ public sealed class GeminiApiClient : IGeminiApiClient
+                 break;
+             }
+ 
++            if (!GeminiRetryPolicy.CanWaitFor(lastError.RetryAfter, _options.MaxRetryDelay))
++            {
++                _logger.LogInformation(
++                    "Not retrying {Operation}: the server asked for {Requested}, longer than the {Maximum} limit",
++                    operation, Formatting.Elapsed(lastError.RetryAfter!.Value), Formatting.Elapsed(_options.MaxRetryDelay));
++                break;
++            }
++
+             TimeSpan delay = GeminiRetryPolicy.ComputeDelay(
+                 attempt,
+                 lastError.RetryAfter,
+@@ -269,7 +323,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
+                 continue;
+             }
+ 
+-            _logger.LogDebug("Retrying {Operation} in {Seconds:0.#}s", operation, delay.TotalSeconds);
++            _logger.LogInformation("Retrying {Operation} in {Delay}", operation, Formatting.Elapsed(delay));
+ 
+             try
+             {
+@@ -318,59 +372,65 @@ public sealed class GeminiApiClient : IGeminiApiClient
+         }
+     }
+ 
+-    private string? TryExtractChunk(string jsonData)
++    private async Task<string?> ReadStreamLineAsync(
++        StreamReader reader,
++        GeminiAnswer answer,
++        CancellationToken cancellationToken)
+     {
+         try
+         {
+-            GeminiResponse? chunk = JsonSerializer.Deserialize(jsonData, GeminiJsonContext.Default.GeminiResponse);
+-            return chunk?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
++            return await reader.ReadLineAsync(cancellationToken);
+         }
+-        catch (JsonException ex)
++        catch (IOException ex) when (answer.FinishReason is not null)
+         {
+-            _logger.LogDebug(ex, "Skipped an unparseable SSE data line.");
++            _logger.LogDebug(ex, "The connection was lost after the answer had finished");
+             return null;
+         }
++        catch (IOException ex)
++        {
++            throw new GeminiApiException(ConnectionLostMessage, GeminiErrorKind.Network, isTransient: true, innerException: ex)
++            {
++                PartialText = answer.Text
++            };
++        }
+     }
+ 
+-    private static void ThrowIfBlocked(GeminiResponse? response)
++    private string AddChunk(GeminiAnswer answer, string json)
+     {
+-        if (response is null)
++        GeminiResponse? chunk;
++        try
+         {
+-            return;
++            chunk = JsonSerializer.Deserialize(json, GeminiJsonContext.Default.GeminiResponse);
+         }
+-
+-        string? blockReason = response.PromptFeedback?.BlockReason;
+-        bool hasCandidates = response.Candidates is { Count: > 0 };
+-
+-        if (!string.IsNullOrEmpty(blockReason) && !hasCandidates)
++        catch (JsonException ex)
+         {
+-            throw new GeminiApiException(
+-                $"The prompt was blocked by the API (reason: {blockReason}). Try rephrasing your request.",
+-                GeminiErrorKind.ContentBlocked);
++            answer.MarkUnreadable();
++            _logger.LogWarning(ex, "Skipped unreadable stream data: {Data}", Formatting.Truncate(json, MaxLoggedLength));
++            return string.Empty;
+         }
+ 
+-        Candidate? first = hasCandidates ? response.Candidates[0] : null;
+-        string? finishReason = first?.FinishReason;
+-        bool hasText = !string.IsNullOrEmpty(first?.Content?.Parts?.FirstOrDefault()?.Text);
+-
+-        if (!hasText
+-            && !string.IsNullOrEmpty(finishReason)
+-            && !finishReason.Equals("STOP", StringComparison.OrdinalIgnoreCase)
+-            && !finishReason.Equals("MAX_TOKENS", StringComparison.OrdinalIgnoreCase))
+-        {
+-            throw new GeminiApiException(
+-                $"The response was withheld (finish reason: {finishReason}).",
+-                GeminiErrorKind.ContentBlocked);
+-        }
++        return answer.Add(chunk);
+     }
+ 
+-    private void LogUsage(GeminiResponse? response)
++    private string Redact(string text) => text.Replace(_options.ApiKey!, "(API key)", StringComparison.Ordinal);
++
++    private void LogAnswer(string operation, string modelName, GeminiAnswer answer, long started, int chunks)
+     {
+-        if (response?.UsageMetadata is { } usage)
++        _logger.LogInformation(
++            "{Operation} from {Model} ended after {Elapsed}: finish reason {FinishReason}, {Chunks} chunk(s), {Characters} character(s), {Unreadable} unreadable part(s)",
++            operation,
++            modelName,
++            Formatting.Elapsed(Stopwatch.GetElapsedTime(started)),
++            answer.FinishReason ?? "(none)",
++            chunks,
++            answer.Length,
++            answer.UnreadableParts);
++
++        if (answer.Usage is { } usage)
+         {
+-            _logger.LogDebug(
+-                "Token usage — prompt: {Prompt}, candidates: {Candidates}, total: {Total}",
+-                usage.PromptTokenCount, usage.CandidatesTokenCount, usage.TotalTokenCount);
++            _logger.LogInformation(
++                "Token usage: prompt {Prompt}, thinking {Thoughts}, answer {Candidates}, total {Total}",
++                usage.PromptTokenCount, usage.ThoughtsTokenCount, usage.CandidatesTokenCount, usage.TotalTokenCount);
+         }
+     }
+ }
+diff --git a/GeminiClient/GeminiApiException.cs b/GeminiClient/GeminiApiException.cs
+index a2d3dcd..9d69381 100644
+--- a/GeminiClient/GeminiApiException.cs
++++ b/GeminiClient/GeminiApiException.cs
+@@ -15,7 +15,8 @@ public enum GeminiErrorKind
+     ServiceUnavailable,
+     ServerError,
+     InvalidResponse,
+-    ContentBlocked
++    ContentBlocked,
++    Incomplete
+ }
+ 
+ public class GeminiApiException : Exception
+@@ -32,6 +33,8 @@ public class GeminiApiException : Exception
+ 
+     public bool IsQuotaZero { get; }
+ 
++    public string? PartialText { get; init; }
++
+     public GeminiApiException(string message)
+         : base(message) => Kind = GeminiErrorKind.Unknown;
+ 
+diff --git a/GeminiClient/GeminiErrorParser.cs b/GeminiClient/GeminiErrorParser.cs
+index 73a84fd..8de80bc 100644
+--- a/GeminiClient/GeminiErrorParser.cs
++++ b/GeminiClient/GeminiErrorParser.cs
+@@ -9,9 +9,26 @@ public static class GeminiErrorParser
+ {
+     public const string QuotaZeroMarker = "limit: 0";
+ 
+-    public static GeminiApiException FromHttpResponse(HttpStatusCode statusCode, string? body, Exception? inner = null)
++    public static GeminiApiException FromHttpResponse(HttpStatusCode statusCode, string? body, Exception? inner = null) =>
++        Create(statusCode, TryParseErrorBody(body), inner, partialText: null);
++
++    public static GeminiApiException FromAnswer(GeminiErrorBody error, string? partialText)
++    {
++        ArgumentNullException.ThrowIfNull(error);
++
++        HttpStatusCode statusCode = error.Code is >= 400 and < 600
++            ? (HttpStatusCode)error.Code
++            : HttpStatusCode.InternalServerError;
++
++        return Create(statusCode, error, inner: null, partialText);
++    }
++
++    private static GeminiApiException Create(
++        HttpStatusCode statusCode,
++        GeminiErrorBody? error,
++        Exception? inner,
++        string? partialText)
+     {
+-        GeminiErrorBody? error = TryParseErrorBody(body);
+         string apiStatus = error?.Status?.Trim() ?? string.Empty;
+         string serverMessage = error?.Message?.Trim() ?? string.Empty;
+         TimeSpan? retryAfter = ExtractRetryDelay(error);
+@@ -34,7 +51,10 @@ public static class GeminiErrorParser
+             retryAfter,
+             transient,
+             quotaZero,
+-            inner);
++            inner)
++        {
++            PartialText = partialText
++        };
+     }
+ 
+     public static GeminiErrorKind MapKind(int statusCode) => statusCode switch
+@@ -108,6 +128,11 @@ public static class GeminiErrorParser
+         !string.IsNullOrEmpty(serverMessage)
+         && serverMessage.Contains(QuotaZeroMarker, StringComparison.OrdinalIgnoreCase);
+ 
++    private static string DescribeWait(TimeSpan delay) =>
++        delay < TimeSpan.FromMinutes(1)
++            ? $"{Math.Ceiling(delay.TotalSeconds):0}s"
++            : Formatting.Duration(delay);
++
+     private static string BuildUserMessage(
+         GeminiErrorKind kind,
+         int code,
+@@ -117,7 +142,7 @@ public static class GeminiErrorParser
+         bool quotaZero)
+     {
+         string retryHint = retryAfter is { } delay
+-            ? $" You can retry in about {Math.Ceiling(delay.TotalSeconds):0} second(s)."
++            ? $" You can retry in about {DescribeWait(delay)}."
+             : string.Empty;
+ 
+         return kind switch
+@@ -134,7 +159,9 @@ public static class GeminiErrorParser
+             GeminiErrorKind.Unauthorized =>
+                 $"Authentication failed (HTTP {code}). Check that your API key is valid and has access to this model.",
+             GeminiErrorKind.NotFound =>
+-                $"The requested model or endpoint was not found (HTTP {code}). Use the 'model' command to pick an available model.",
++                $"The requested model or endpoint was not found (HTTP {code})."
++                + (string.IsNullOrEmpty(serverMessage) ? string.Empty : $" {Formatting.Truncate(serverMessage, 300)}")
++                + " Use the 'model' command to pick an available model.",
+             GeminiErrorKind.Timeout =>
+                 $"The Gemini service reported a request timeout (HTTP {code}).{retryHint}",
+             GeminiErrorKind.BadRequest =>
+diff --git a/GeminiClient/GeminiModelRanking.cs b/GeminiClient/GeminiModelRanking.cs
+index 297f700..de88182 100644
+--- a/GeminiClient/GeminiModelRanking.cs
++++ b/GeminiClient/GeminiModelRanking.cs
+@@ -1,8 +1,10 @@
++using System.Globalization;
++using System.Text.RegularExpressions;
+ using GeminiClient.Models;
+ 
+ namespace GeminiClient;
+ 
+-public static class GeminiModelRanking
++public static partial class GeminiModelRanking
+ {
+     public const string GenerateContentMethod = "generateContent";
+     public const string PredictMethod = "predict";
+@@ -10,7 +12,8 @@ public static class GeminiModelRanking
+     private static readonly string[] s_specialisedMarkers =
+     [
+         "image", "vision", "tts", "audio", "speech", "embedding", "aqa",
+-        "robotics", "computer-use", "lyria", "music", "deep-research", "antigravity", "nano-banana"
++        "robotics", "computer-use", "lyria", "music", "deep-research", "antigravity", "nano-banana",
++        "omni", "transcribe"
+     ];
+ 
+     private static readonly string[] s_unstableMarkers =
+@@ -18,12 +21,6 @@ public static class GeminiModelRanking
+         "preview", "experimental", "-exp", "learnlm"
+     ];
+ 
+-    private static readonly (string Token, int Weight)[] s_versionWeights =
+-    [
+-        ("3.5", 55), ("3.1", 53), ("3-", 50), ("3.", 50),
+-        ("2.5", 40), ("2.0", 30), ("1.5", 20)
+-    ];
+-
+     public static bool IsSpecialised(string identifier) => ContainsAny(identifier, s_specialisedMarkers);
+ 
+     public static bool IsUnstable(string identifier) => ContainsAny(identifier, s_unstableMarkers);
+@@ -130,15 +127,18 @@ public static class GeminiModelRanking
+ 
+     public static int VersionScore(string identifier)
+     {
+-        foreach ((string token, int weight) in s_versionWeights)
++        Match version = VersionPattern().Match(identifier);
++        if (!version.Success)
+         {
+-            if (identifier.Contains(token, StringComparison.OrdinalIgnoreCase))
+-            {
+-                return weight;
+-            }
++            return 0;
+         }
+ 
+-        return 0;
++        int major = int.Parse(version.Groups["major"].ValueSpan, CultureInfo.InvariantCulture);
++        int minor = version.Groups["minor"] is { Success: true } group
++            ? int.Parse(group.ValueSpan, CultureInfo.InvariantCulture)
++            : 0;
++
++        return Math.Max(0, (major * 20) + (minor * 2) - 10);
+     }
+ 
+     private static GeminiModel? MostCapable(List<GeminiModel> eligible)
+@@ -171,4 +171,7 @@ public static class GeminiModelRanking
+ 
+         return false;
+     }
++
++    [GeneratedRegex(@"^gemini-(?:[a-z]+-)*(?<major>\d{1,2})(?:\.(?<minor>\d{1,2}))?(?=-|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
++    private static partial Regex VersionPattern();
+ }
+diff --git a/GeminiClient/GeminiRetryPolicy.cs b/GeminiClient/GeminiRetryPolicy.cs
+index aee16e5..deed974 100644
+--- a/GeminiClient/GeminiRetryPolicy.cs
++++ b/GeminiClient/GeminiRetryPolicy.cs
+@@ -5,6 +5,9 @@ public static class GeminiRetryPolicy
+     public const int MaxExponent = 16;
+     public const double MaxJitterFraction = 0.5;
+ 
++    public static bool CanWaitFor(TimeSpan? serverSuggested, TimeSpan maxDelay) =>
++        serverSuggested is not { } suggested || suggested <= maxDelay;
++
+     public static TimeSpan ComputeDelay(
+         int attempt,
+         TimeSpan? serverSuggested,
+diff --git a/GeminiClient/Models/GeminiRequest.cs b/GeminiClient/Models/GeminiRequest.cs
+index 693d487..360a588 100644
+--- a/GeminiClient/Models/GeminiRequest.cs
++++ b/GeminiClient/Models/GeminiRequest.cs
+@@ -24,4 +24,7 @@ public sealed class Part
+ {
+     [JsonPropertyName("text")]
+     public string Text { get; set; } = string.Empty;
++
++    [JsonPropertyName("thought")]
++    public bool? Thought { get; set; }
+ }
+diff --git a/GeminiClient/Models/GeminiResponse.cs b/GeminiClient/Models/GeminiResponse.cs
+index 2e00b5d..fc520ba 100644
+--- a/GeminiClient/Models/GeminiResponse.cs
++++ b/GeminiClient/Models/GeminiResponse.cs
+@@ -12,6 +12,9 @@ public sealed class GeminiResponse
+ 
+     [JsonPropertyName("usageMetadata")]
+     public UsageMetadata? UsageMetadata { get; set; }
++
++    [JsonPropertyName("error")]
++    public GeminiErrorBody? Error { get; set; }
+ }
+ 
+ public sealed class Candidate
+@@ -55,6 +58,9 @@ public sealed class UsageMetadata
+     [JsonPropertyName("promptTokenCount")]
+     public int? PromptTokenCount { get; set; }
+ 
++    [JsonPropertyName("thoughtsTokenCount")]
++    public int? ThoughtsTokenCount { get; set; }
++
+     [JsonPropertyName("candidatesTokenCount")]
+     public int? CandidatesTokenCount { get; set; }
+ 
+diff --git a/GeminiClient/SessionStatistics.cs b/GeminiClient/SessionStatistics.cs
+index 1c86b06..be780d1 100644
+--- a/GeminiClient/SessionStatistics.cs
++++ b/GeminiClient/SessionStatistics.cs
+@@ -10,6 +10,8 @@ public enum RequestOutcome
+ 
+ public sealed record RequestRecord
+ {
++    public static readonly TimeSpan MinimumMeasurableTime = TimeSpan.FromMilliseconds(500);
++
+     public required string Model { get; init; }
+     public required bool Streaming { get; init; }
+     public required RequestOutcome Outcome { get; init; }
+@@ -22,6 +24,12 @@ public sealed record RequestRecord
+ 
+     public bool IsSuccess => Outcome == RequestOutcome.Success;
+     public bool IsFailure => Outcome == RequestOutcome.Failed;
++
++    public TimeSpan WritingTime => Elapsed - (TimeToFirstToken ?? TimeSpan.Zero);
++
++    public double? TokensPerSecond => WritingTime < MinimumMeasurableTime
++        ? null
++        : Formatting.EstimateTokens(ResponseLength) / WritingTime.TotalSeconds;
+ }
+ 
+ public sealed record ModelUsage(string Model, int Attempts, int Successes, TimeSpan? AverageSuccessTime);
+@@ -29,6 +37,14 @@ public sealed record ModelUsage(string Model, int Attempts, int Successes, TimeS
+ public sealed class SessionStatistics
+ {
+     private readonly List<RequestRecord> _records = [];
++    private readonly DateTimeOffset _startedAt;
++
++    public SessionStatistics()
++        : this(DateTimeOffset.Now)
++    {
++    }
++
++    public SessionStatistics(DateTimeOffset startedAt) => _startedAt = startedAt;
+ 
+     public IReadOnlyList<RequestRecord> Records => _records;
+ 
+@@ -70,8 +86,7 @@ public sealed class SessionStatistics
+         }
+     }
+ 
+-    public TimeSpan SessionDuration =>
+-        _records.Count == 0 ? TimeSpan.Zero : DateTimeOffset.Now - _records[0].Timestamp;
++    public TimeSpan SessionDuration => DateTimeOffset.Now - _startedAt;
+ 
+     public IReadOnlyDictionary<string, int> FailureCategories =>
+         _records
+diff --git a/GeminiClient/SseEventReader.cs b/GeminiClient/SseEventReader.cs
+index c47c35b..cb93a46 100644
+--- a/GeminiClient/SseEventReader.cs
++++ b/GeminiClient/SseEventReader.cs
+@@ -5,6 +5,8 @@ public static class SseEventReader
+     public const string DataPrefix = "data:";
+     public const string DoneMarker = "[DONE]";
+ 
++    private static readonly string[] s_fields = [DataPrefix, "event:", "id:", "retry:"];
++
+     public static bool TryGetData(string? line, out string data)
+     {
+         data = string.Empty;
+@@ -23,6 +25,11 @@ public static class SseEventReader
+         return data.Length > 0;
+     }
+ 
++    public static bool IsField(string? line) =>
++        string.IsNullOrWhiteSpace(line)
++        || line.StartsWith(':')
++        || s_fields.Any(field => line.StartsWith(field, StringComparison.Ordinal));
++
+     public static bool IsDone(string? data) =>
+         string.Equals(data?.Trim(), DoneMarker, StringComparison.Ordinal);
+ }
+diff --git a/GeminiClientConsole/AppRunner.cs b/GeminiClientConsole/AppRunner.cs
+index 115e169..8cb9dd0 100644
+--- a/GeminiClientConsole/AppRunner.cs
++++ b/GeminiClientConsole/AppRunner.cs
+@@ -9,7 +9,7 @@ namespace GeminiClientConsole;
+ 
+ public sealed class AppRunner : IDisposable
+ {
+-    public const string DefaultModel = "gemini-2.5-flash";
++    private const string WaitingLabel = "Waiting for the model… (Ctrl+C cancels)";
+ 
+     private readonly IGeminiApiClient _geminiClient;
+     private readonly IEnvironmentContextService _contextService;
+@@ -25,7 +25,7 @@ public sealed class AppRunner : IDisposable
+     private volatile CancellationTokenSource? _requestCts;
+     private bool _streamingEnabled = true;
+     private bool _disposed;
+-    private string _selectedModel = DefaultModel;
++    private string _selectedModel = ConsoleModelSelector.FallbackDefault;
+ 
+     public AppRunner(
+         IGeminiApiClient geminiClient,
+@@ -321,240 +321,175 @@ public sealed class AppRunner : IDisposable
+     private async Task ProcessStreamingAsync(string prompt, CancellationToken cancellationToken)
+     {
+         _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: true);
++        ConsoleSafe.WriteLineColored("\n╭─── Streaming Response ───╮", ConsoleColor.Cyan);
+ 
+         Stopwatch timer = Stopwatch.StartNew();
+         StringBuilder buffer = new();
+         TimeSpan? timeToFirstToken = null;
+-        bool anyChunk = false;
++        Exception? failure = null;
+ 
+-        ConsoleSafe.WriteLineColored("\nWaiting for the model… (Ctrl+C cancels)", ConsoleColor.DarkGray);
+-        ConsoleSafe.WriteLineColored("╭─── Streaming Response ───╮", ConsoleColor.Cyan);
+-
+-        try
++        await using (Spinner spinner = Spinner.Start(WaitingLabel, showElapsed: true))
+         {
+-            await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, cancellationToken))
++            try
+             {
+-                if (!anyChunk)
++                await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, cancellationToken))
+                 {
+-                    anyChunk = true;
+-                    timeToFirstToken = timer.Elapsed;
+-                    ConsoleSafe.WriteLineColored($"⚡ First token in {Formatting.Elapsed(timeToFirstToken.Value)}", ConsoleColor.DarkGreen);
+-                }
++                    if (timeToFirstToken is null)
++                    {
++                        timeToFirstToken = timer.Elapsed;
++                        await spinner.DisposeAsync();
++                        ConsoleSafe.WriteLineColored($"⚡ First token in {Formatting.Elapsed(timeToFirstToken.Value)}", ConsoleColor.DarkGreen);
++                    }
+ 
+-                Console.Write(chunk);
+-                buffer.Append(chunk);
++                    Console.Write(chunk);
++                    buffer.Append(chunk);
++                }
+             }
+-
+-            timer.Stop();
+-            EndStreamFrame();
+-
+-            string complete = buffer.ToString();
+-            if (!anyChunk || complete.Length == 0)
++            catch (Exception ex)
+             {
+-                RollbackLastUserTurn();
+-                RecordEmpty(prompt, timer.Elapsed, streaming: true);
+-                return;
++                failure = ex;
+             }
++        }
+ 
+-            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = complete }] });
+-            _conversationLogger.LogResponse(complete, timer.Elapsed, _selectedModel, timeToFirstToken, streaming: true);
+-
+-            RequestRecord record = new()
+-            {
+-                Model = _selectedModel,
+-                Streaming = true,
+-                Outcome = RequestOutcome.Success,
+-                Elapsed = timer.Elapsed,
+-                TimeToFirstToken = timeToFirstToken,
+-                PromptLength = prompt.Length,
+-                ResponseLength = complete.Length
+-            };
++        timer.Stop();
++        Console.WriteLine();
++        ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
+ 
+-            _stats.Record(record);
+-            DisplayMetrics("Streaming Performance", record, complete);
+-        }
+-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+-        {
+-            timer.Stop();
+-            EndStreamFrame();
+-            HandleCancellation(prompt, timer.Elapsed, buffer, timeToFirstToken, streaming: true, anyChunk);
+-        }
+-        catch (GeminiApiException ex)
+-        {
+-            timer.Stop();
+-            EndStreamFrame();
+-            HandleApiFailure(ex, prompt, timer.Elapsed, streaming: true);
+-        }
+-        catch (Exception ex)
+-        {
+-            timer.Stop();
+-            EndStreamFrame();
+-            HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: true);
+-        }
++        Complete(prompt, buffer.ToString(), timer.Elapsed, timeToFirstToken, streaming: true, failure, cancellationToken);
+     }
+ 
+     private async Task ProcessStandardAsync(string prompt, CancellationToken cancellationToken)
+     {
+         _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: false);
+ 
+-        using CancellationTokenSource spinnerCts = new();
+-        Task spinner = Spinner.RunAsync("Generating… (Ctrl+C cancels)", spinnerCts.Token, showElapsed: true);
+         Stopwatch timer = Stopwatch.StartNew();
++        string? answer = null;
++        Exception? failure = null;
+ 
+-        try
++        await using (Spinner.Start(WaitingLabel, showElapsed: true))
+         {
+-            string? result = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, cancellationToken);
+-            timer.Stop();
+-            await Spinner.StopAsync(spinnerCts, spinner);
+-
+-            if (string.IsNullOrEmpty(result))
++            try
+             {
+-                RollbackLastUserTurn();
+-                RecordEmpty(prompt, timer.Elapsed, streaming: false);
+-                return;
++                answer = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, cancellationToken);
+             }
+-
+-            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = result }] });
+-            _conversationLogger.LogResponse(result, timer.Elapsed, _selectedModel);
+-
+-            RequestRecord record = new()
++            catch (Exception ex)
+             {
+-                Model = _selectedModel,
+-                Streaming = false,
+-                Outcome = RequestOutcome.Success,
+-                Elapsed = timer.Elapsed,
+-                PromptLength = prompt.Length,
+-                ResponseLength = result.Length
+-            };
+-
+-            _stats.Record(record);
+-            DisplayResponse(result, record);
+-        }
+-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+-        {
+-            timer.Stop();
+-            await Spinner.StopAsync(spinnerCts, spinner);
+-            HandleCancellation(prompt, timer.Elapsed, new StringBuilder(), null, streaming: false, anyChunk: false);
+-        }
+-        catch (GeminiApiException ex)
+-        {
+-            timer.Stop();
+-            await Spinner.StopAsync(spinnerCts, spinner);
+-            HandleApiFailure(ex, prompt, timer.Elapsed, streaming: false);
++                answer = (ex as GeminiApiException)?.PartialText;
++                failure = ex;
++            }
+         }
+-        catch (Exception ex)
++
++        timer.Stop();
++
++        if (!string.IsNullOrEmpty(answer))
+         {
+-            timer.Stop();
+-            await Spinner.StopAsync(spinnerCts, spinner);
+-            HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: false);
++            ConsoleSafe.WriteLineColored($"\n╭─── Response ── ⏱ {Formatting.Elapsed(timer.Elapsed)} ──╮", ConsoleColor.Cyan);
++            Console.WriteLine(answer);
++            ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
+         }
++
++        Complete(prompt, answer ?? string.Empty, timer.Elapsed, timeToFirstToken: null, streaming: false, failure, cancellationToken);
+     }
+ 
+-    private void HandleCancellation(
++    private void Complete(
+         string prompt,
++        string answer,
+         TimeSpan elapsed,
+-        StringBuilder partial,
+         TimeSpan? timeToFirstToken,
+         bool streaming,
+-        bool anyChunk)
++        Exception? failure,
++        CancellationToken cancellationToken)
+     {
+-        if (streaming && anyChunk && partial.Length > 0)
++        if (answer.Length > 0)
+         {
+-            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = partial.ToString() }] });
++            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = answer }] });
+         }
+         else
+         {
+             RollbackLastUserTurn();
+         }
+ 
+-        ConsoleSafe.WriteLineColored($"⏹ Request cancelled after {Formatting.Elapsed(elapsed)}.", ConsoleColor.Yellow);
+-        _conversationLogger.LogCancellation(_selectedModel, prompt, elapsed);
+-
+-        _stats.Record(new RequestRecord
++        RequestRecord record = new()
+         {
+             Model = _selectedModel,
+             Streaming = streaming,
+-            Outcome = RequestOutcome.Cancelled,
++            Outcome = answer.Length > 0 ? RequestOutcome.Success : RequestOutcome.Empty,
+             Elapsed = elapsed,
+             TimeToFirstToken = timeToFirstToken,
+             PromptLength = prompt.Length,
+-            ResponseLength = partial.Length
+-        });
+-    }
++            ResponseLength = answer.Length
++        };
+ 
+-    private void HandleApiFailure(GeminiApiException exception, string prompt, TimeSpan elapsed, bool streaming)
+-    {
+-        RollbackLastUserTurn();
++        switch (failure)
++        {
++            case null when answer.Length == 0:
++                ReportEmpty(record);
++                break;
+ 
+-        ConsoleSafe.WriteLineColored($"{IconFor(exception.Kind)} {exception.Message}", ConsoleColor.Red);
++            case null:
++                _conversationLogger.LogResponse(answer, elapsed, _selectedModel, timeToFirstToken, streaming);
++                break;
+ 
+-        if (exception.RetryAfter is { } retry
+-            && exception.Kind is GeminiErrorKind.RateLimited or GeminiErrorKind.ServiceUnavailable
+-            && !exception.IsQuotaZero)
+-        {
+-            ConsoleSafe.WriteLineColored(
+-                string.Create(CultureInfo.InvariantCulture, $"   ↻ Suggested wait: ~{Math.Ceiling(retry.TotalSeconds):0}s"),
+-                ConsoleColor.DarkYellow);
++            case OperationCanceledException when cancellationToken.IsCancellationRequested:
++                record = record with { Outcome = RequestOutcome.Cancelled };
++                ConsoleSafe.WriteLineColored($"⏹ Request cancelled after {Formatting.Elapsed(elapsed)}.", ConsoleColor.Yellow);
++                _conversationLogger.LogCancellation(_selectedModel, prompt, elapsed, answer);
++                break;
++
++            default:
++                record = record with { Outcome = RequestOutcome.Failed, ErrorCategory = CategoryOf(failure) };
++                ReportFailure(failure, prompt, answer, elapsed);
++                break;
+         }
+ 
+-        if (exception.Kind is GeminiErrorKind.RateLimited
+-            or GeminiErrorKind.ServiceUnavailable
+-            or GeminiErrorKind.Unauthorized
+-            or GeminiErrorKind.NotFound)
++        _stats.Record(record);
++
++        if (answer.Length > 0 && record.Outcome != RequestOutcome.Cancelled)
+         {
+-            ConsoleSafe.WriteLineColored("   💡 Tip: use the 'model' command to switch to a different model.", ConsoleColor.DarkGray);
++            DisplayMetrics(record, answer);
+         }
++    }
+ 
+-        _conversationLogger.LogFailure(exception, _selectedModel, prompt, elapsed);
+-        _logger.LogWarning(exception, "Request to {Model} failed ({Kind})", _selectedModel, exception.Kind);
++    private static string CategoryOf(Exception failure) =>
++        failure is GeminiApiException exception ? exception.Kind.ToString() : failure.GetType().Name;
+ 
+-        _stats.Record(new RequestRecord
+-        {
+-            Model = _selectedModel,
+-            Streaming = streaming,
+-            Outcome = RequestOutcome.Failed,
+-            Elapsed = elapsed,
+-            PromptLength = prompt.Length,
+-            ResponseLength = 0,
+-            ErrorCategory = exception.Kind.ToString()
+-        });
++    private void ReportEmpty(RequestRecord record)
++    {
++        ConsoleSafe.WriteLineColored(
++            $"⚠ No content returned (took {Formatting.Elapsed(record.Elapsed)}). It may have been empty or filtered.",
++            ConsoleColor.Yellow);
++        _conversationLogger.LogResponse("(no content returned)", record.Elapsed, record.Model, null, record.Streaming);
+     }
+ 
+-    private void HandleUnexpectedFailure(Exception exception, string prompt, TimeSpan elapsed, bool streaming)
++    private void ReportFailure(Exception failure, string prompt, string partial, TimeSpan elapsed)
+     {
+-        RollbackLastUserTurn();
+-        ConsoleSafe.WriteLineColored($"❌ Unexpected error: {exception.Message}", ConsoleColor.Red);
+-        _conversationLogger.LogFailure(exception, _selectedModel, prompt, elapsed);
+-        _logger.LogError(exception, "Unexpected error during generation for {Model}", _selectedModel);
++        _conversationLogger.LogFailure(failure, _selectedModel, prompt, elapsed, partial);
+ 
+-        _stats.Record(new RequestRecord
++        if (failure is GeminiApiException exception)
+         {
+-            Model = _selectedModel,
+-            Streaming = streaming,
+-            Outcome = RequestOutcome.Failed,
+-            Elapsed = elapsed,
+-            PromptLength = prompt.Length,
+-            ResponseLength = 0,
+-            ErrorCategory = exception.GetType().Name
+-        });
+-    }
++            _logger.LogWarning(exception, "Request to {Model} failed ({Kind})", _selectedModel, exception.Kind);
++            ConsoleSafe.WriteLineColored($"{IconFor(exception.Kind)} {exception.Message}", ConsoleColor.Red);
+ 
+-    private void RecordEmpty(string prompt, TimeSpan elapsed, bool streaming)
+-    {
+-        ConsoleSafe.WriteLineColored(
+-            $"⚠ No content returned (took {Formatting.Elapsed(elapsed)}). It may have been empty or filtered.",
+-            ConsoleColor.Yellow);
+-        _conversationLogger.LogResponse("(no content returned)", elapsed, _selectedModel, null, streaming);
++            if (exception.Kind is GeminiErrorKind.RateLimited
++                or GeminiErrorKind.ServiceUnavailable
++                or GeminiErrorKind.Unauthorized
++                or GeminiErrorKind.NotFound)
++            {
++                ConsoleSafe.WriteLineColored("   💡 Tip: use the 'model' command to switch to a different model.", ConsoleColor.DarkGray);
++            }
++        }
++        else
++        {
++            _logger.LogError(failure, "Unexpected error during generation for {Model}", _selectedModel);
++            ConsoleSafe.WriteLineColored($"❌ Unexpected error: {failure.Message}", ConsoleColor.Red);
++        }
+ 
+-        _stats.Record(new RequestRecord
++        if (partial.Length > 0)
+         {
+-            Model = _selectedModel,
+-            Streaming = streaming,
+-            Outcome = RequestOutcome.Empty,
+-            Elapsed = elapsed,
+-            PromptLength = prompt.Length,
+-            ResponseLength = 0
+-        });
++            ConsoleSafe.WriteLineColored(
++                "   💡 This answer is incomplete. It stays in the conversation, so you can ask the model to continue.",
++                ConsoleColor.DarkGray);
++        }
+     }
+ 
+     private static string IconFor(GeminiErrorKind kind) => kind switch
+@@ -567,45 +502,31 @@ public sealed class AppRunner : IDisposable
+         GeminiErrorKind.Timeout => "⌛",
+         GeminiErrorKind.Network => "📡",
+         GeminiErrorKind.BadRequest => "✋",
++        GeminiErrorKind.Incomplete => "✂",
+         _ => "❌"
+     };
+ 
+-    private static void EndStreamFrame()
++    private void DisplayMetrics(RequestRecord record, string answer)
+     {
+-        Console.WriteLine();
+-        ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
+-    }
+-
+-    private void DisplayResponse(string response, RequestRecord record)
+-    {
+-        ConsoleSafe.WriteLineColored($"\n╭─── Response ── ⏱ {Formatting.Elapsed(record.Elapsed)} ──╮", ConsoleColor.Cyan);
+-        Console.WriteLine(response);
+-        ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
+-        DisplayMetrics("Performance", record, response);
+-    }
+-
+-    private void DisplayMetrics(string title, RequestRecord record, string responseText)
+-    {
+-        int words = Formatting.CountWords(responseText);
+         int tokens = Formatting.EstimateTokens(record.ResponseLength);
+-        double seconds = Math.Max(record.Elapsed.TotalSeconds, 0.001);
+-        double tokensPerSecond = tokens / seconds;
+ 
+         ConsoleSafe.SetColor(ConsoleColor.DarkGray);
+-        Console.WriteLine($"📊 {title}:");
++        Console.WriteLine(record.Streaming ? "📊 Streaming Performance:" : "📊 Performance:");
+ 
+-        if (record.Streaming && record.TimeToFirstToken is { } ttft)
++        if (record.TimeToFirstToken is { } ttft)
+         {
+             Console.WriteLine($"   └─ Time to first token : {Formatting.Elapsed(ttft)}");
+         }
+ 
+         Console.WriteLine($"   └─ Total time          : {Formatting.Elapsed(record.Elapsed)}");
+-        Console.WriteLine($"   └─ Words / characters  : {words} / {record.ResponseLength:N0}");
+-        Console.WriteLine(string.Create(
+-            CultureInfo.InvariantCulture,
+-            $"   └─ Est. tokens / speed : ~{tokens} / {tokensPerSecond:F1} tok/s {SpeedBar(tokensPerSecond)}"));
++        Console.WriteLine($"   └─ Words / characters  : {Formatting.CountWords(answer)} / {record.ResponseLength:N0}");
++        Console.WriteLine(record.TokensPerSecond is { } speed
++            ? string.Create(
++                CultureInfo.InvariantCulture,
++                $"   └─ Est. tokens / speed : ~{tokens} / {speed:F1} tok/s{(record.Streaming ? " after the first token" : string.Empty)} {SpeedBar(speed)}")
++            : $"   └─ Est. tokens         : ~{tokens}");
+ 
+-        if (_stats.SuccessCount > 1 && _stats.AverageSuccessTime is { } average)
++        if (record.IsSuccess && _stats.SuccessCount > 1 && _stats.AverageSuccessTime is { } average)
+         {
+             string comparison = record.Elapsed < average ? "🟢 faster than avg" : "🔴 slower than avg";
+             Console.WriteLine($"   └─ Session avg         : {Formatting.Elapsed(average)} ({comparison})");
+@@ -682,10 +603,11 @@ public sealed class AppRunner : IDisposable
+             $"Enter a prompt or command (exit · reset · model · context · stats · log · stream[{(_streamingEnabled ? "ON" : "OFF")}] · help):",
+             ConsoleColor.DarkGray);
+ 
+-        if (_chatHistory.Count > 0)
+-        {
+-            ConsoleSafe.WriteLineColored($"(context: {CountTurns()} turn(s))", ConsoleColor.DarkGray);
+-        }
++        ConsoleSafe.WriteLineColored(
++            _chatHistory.Count > 0
++                ? $"(model: {_selectedModel} · context: {CountTurns()} turn(s))"
++                : $"(model: {_selectedModel})",
++            ConsoleColor.DarkGray);
+ 
+         Console.Write("> ");
+     }
+diff --git a/GeminiClientConsole/ConsoleModelSelector.cs b/GeminiClientConsole/ConsoleModelSelector.cs
+index 4ed3cd6..95174bf 100644
+--- a/GeminiClientConsole/ConsoleModelSelector.cs
++++ b/GeminiClientConsole/ConsoleModelSelector.cs
+@@ -7,7 +7,7 @@ namespace GeminiClientConsole;
+ 
+ public sealed class ConsoleModelSelector
+ {
+-    public const string FallbackDefault = "gemini-2.5-flash";
++    public const string FallbackDefault = "gemini-3.8-flash";
+ 
+     private static readonly TimeSpan s_selectionTimeout = TimeSpan.FromMinutes(5);
+ 
+@@ -116,9 +116,9 @@ public sealed class ConsoleModelSelector
+ 
+     public static IReadOnlyList<GeminiModel> FallbackModels() =>
+     [
+-        new GeminiModel { Name = "models/gemini-2.5-flash", DisplayName = "Gemini 2.5 Flash", Description = "Fast and efficient (fallback)" },
+-        new GeminiModel { Name = "models/gemini-2.5-pro", DisplayName = "Gemini 2.5 Pro", Description = "High capability (fallback)" },
+-        new GeminiModel { Name = "models/gemini-2.0-flash", DisplayName = "Gemini 2.0 Flash", Description = "Balanced performance (fallback)" }
++        new GeminiModel { Name = "models/gemini-3.8-flash", DisplayName = "Gemini 3.8 Flash", Description = "Balanced performance (fallback)" },
++        new GeminiModel { Name = "models/gemini-3.5-flash-lite", DisplayName = "Gemini 3.5 Flash-Lite", Description = "Fast and efficient (fallback)" },
++        new GeminiModel { Name = "models/gemini-4-hydrogen", DisplayName = "Gemini 4 Hydrogen", Description = "Deeper reasoning, slower (fallback)" }
+     ];
+ 
+     private async Task LoadModelsAsync(CancellationToken cancellationToken)
+@@ -128,15 +128,20 @@ public sealed class ConsoleModelSelector
+             return;
+         }
+ 
+-        using CancellationTokenSource spinnerCts = new();
+-        Task spinner = Spinner.RunAsync("Fetching available models…", spinnerCts.Token);
++        List<GeminiModel> models;
++        await using (Spinner.Start("Fetching available models…"))
++        {
++            models = await FetchModelsAsync(cancellationToken);
++        }
+ 
+-        List<GeminiModel> models = [];
++        _cachedModels = GeminiModelRanking.ForInteractiveChat(models.Count > 0 ? models : FallbackModels());
++    }
++
++    private async Task<List<GeminiModel>> FetchModelsAsync(CancellationToken cancellationToken)
++    {
+         try
+         {
+-            IReadOnlyList<GeminiModel> fetched =
+-                await _modelService.GetModelsByCapabilityAsync(ModelCapability.TextGeneration, cancellationToken);
+-            models = [.. fetched];
++            return [.. await _modelService.GetModelsByCapabilityAsync(ModelCapability.TextGeneration, cancellationToken)];
+         }
+         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+         {
+@@ -146,17 +151,8 @@ public sealed class ConsoleModelSelector
+         {
+             _logger.LogWarning(ex, "Could not fetch models from the API; using fallback list");
+         }
+-        finally
+-        {
+-            await Spinner.StopAsync(spinnerCts, spinner);
+-        }
+-
+-        if (models.Count == 0)
+-        {
+-            models = [.. FallbackModels()];
+-        }
+ 
+-        _cachedModels = GeminiModelRanking.ForInteractiveChat(models);
++        return [];
+     }
+ 
+     private async Task<string?> ReadSelectionAsync(CancellationToken cancellationToken)
+diff --git a/GeminiClientConsole/ConversationLogger.cs b/GeminiClientConsole/ConversationLogger.cs
+index 59094e7..0915ca7 100644
+--- a/GeminiClientConsole/ConversationLogger.cs
++++ b/GeminiClientConsole/ConversationLogger.cs
+@@ -98,7 +98,12 @@ public sealed class ConversationLogger : IDisposable
+         Write(entry.ToString());
+     }
+ 
+-    public void LogFailure(Exception exception, string modelName, string? prompt, TimeSpan elapsed)
++    public void LogFailure(
++        Exception exception,
++        string modelName,
++        string? prompt,
++        TimeSpan elapsed,
++        string? partialResponse = null)
+     {
+         if (exception is null || string.IsNullOrEmpty(modelName))
+         {
+@@ -141,6 +146,8 @@ public sealed class ConversationLogger : IDisposable
+             entry.AppendLine(prompt);
+         }
+ 
++        AppendPartialResponse(entry, partialResponse);
++
+         if (exception.InnerException is not null)
+         {
+             entry.AppendLine(CultureInfo.InvariantCulture, $"Inner Exception: {exception.InnerException.GetType().Name}: {exception.InnerException.Message}");
+@@ -153,7 +160,7 @@ public sealed class ConversationLogger : IDisposable
+         Write(entry.ToString());
+     }
+ 
+-    public void LogCancellation(string modelName, string? prompt, TimeSpan elapsed)
++    public void LogCancellation(string modelName, string? prompt, TimeSpan elapsed, string? partialResponse = null)
+     {
+         StringBuilder entry = new();
+         entry.AppendLine(CultureInfo.InvariantCulture, $"[{Now()}] CANCELLED");
+@@ -166,6 +173,7 @@ public sealed class ConversationLogger : IDisposable
+             entry.AppendLine(prompt);
+         }
+ 
++        AppendPartialResponse(entry, partialResponse);
+         entry.AppendLine(Rule);
+         entry.AppendLine();
+         Write(entry.ToString());
+@@ -261,6 +269,17 @@ public sealed class ConversationLogger : IDisposable
+         }
+     }
+ 
++    private static void AppendPartialResponse(StringBuilder entry, string? partialResponse)
++    {
++        if (string.IsNullOrEmpty(partialResponse))
++        {
++            return;
++        }
++
++        entry.AppendLine(CultureInfo.InvariantCulture, $"Partial Response ({partialResponse.Length:N0} characters):");
++        entry.AppendLine(partialResponse);
++    }
++
+     private void WriteSessionHeader()
+     {
+         StringBuilder header = new();
+diff --git a/GeminiClientConsole/PromptReader.cs b/GeminiClientConsole/PromptReader.cs
+index 336fda9..27802ed 100644
+--- a/GeminiClientConsole/PromptReader.cs
++++ b/GeminiClientConsole/PromptReader.cs
+@@ -62,7 +62,7 @@ public sealed class PromptReader
+                 BufferKey();
+             }
+ 
+-            await Task.WhenAny(work, Task.Delay(s_requestPollInterval));
++            await work.WaitAsync(s_requestPollInterval).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+         }
+ 
+         await work;
+diff --git a/GeminiClientConsole/Spinner.cs b/GeminiClientConsole/Spinner.cs
+index 41464df..d2b5f58 100644
+--- a/GeminiClientConsole/Spinner.cs
++++ b/GeminiClientConsole/Spinner.cs
+@@ -1,55 +1,56 @@
+ using System.Diagnostics;
+ using System.Globalization;
++using GeminiClient;
+ 
+ namespace GeminiClientConsole;
+ 
+-internal static class Spinner
++public sealed class Spinner : IAsyncDisposable
+ {
++    private static readonly TimeSpan s_frameInterval = TimeSpan.FromMilliseconds(100);
+     private static readonly string[] s_frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+ 
+-    public static async Task RunAsync(string label, CancellationToken cancellationToken, bool showElapsed = false)
++    private readonly CancellationTokenSource _stop = new();
++    private readonly Task _drawing;
++    private bool _stopped;
++
++    private Spinner(string label, bool showElapsed) =>
++        _drawing = ConsoleSafe.CanStyle ? DrawAsync(label, showElapsed, _stop.Token) : Task.CompletedTask;
++
++    public static Spinner Start(string label, bool showElapsed = false) => new(label, showElapsed);
++
++    public static string Render(int frame, string label, TimeSpan? elapsed, int width)
+     {
+-        if (Console.IsOutputRedirected)
+-        {
+-            return;
+-        }
++        string suffix = elapsed is { } time
++            ? string.Create(CultureInfo.InvariantCulture, $" [{(int)time.TotalMinutes:D2}:{time:ss\\.f}]")
++            : string.Empty;
+ 
+-        int index = 0;
+-        Stopwatch timer = Stopwatch.StartNew();
++        int room = Math.Max(0, width - suffix.Length - 4);
++        return $"{s_frames[frame % s_frames.Length]} {Formatting.Truncate(label, room)}{suffix}";
++    }
+ 
+-        try
+-        {
+-            while (!cancellationToken.IsCancellationRequested)
+-            {
+-                string suffix = showElapsed
+-                    ? string.Create(CultureInfo.InvariantCulture, $" [{timer.Elapsed:mm\\:ss\\.f}]")
+-                    : string.Empty;
+-
+-                ConsoleSafe.SetColor(ConsoleColor.DarkCyan);
+-                Console.Write($"\r{s_frames[index]} {label}{suffix}");
+-                ConsoleSafe.ResetColor();
+-
+-                index = (index + 1) % s_frames.Length;
+-                await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+-            }
+-        }
+-        catch (OperationCanceledException)
++    public async ValueTask DisposeAsync()
++    {
++        if (_stopped)
+         {
++            return;
+         }
++
++        _stopped = true;
++        await _stop.CancelAsync().ConfigureAwait(false);
++        await _drawing.ConfigureAwait(false);
++        _stop.Dispose();
++        ConsoleSafe.ClearLine();
+     }
+ 
+-    public static async Task StopAsync(CancellationTokenSource source, Task spinner)
++    private static async Task DrawAsync(string label, bool showElapsed, CancellationToken cancellationToken)
+     {
+-        await source.CancelAsync().ConfigureAwait(false);
++        long started = Stopwatch.GetTimestamp();
+ 
+-        try
++        for (int frame = 0; !cancellationToken.IsCancellationRequested; frame++)
+         {
+-            await spinner.ConfigureAwait(false);
++            TimeSpan? elapsed = showElapsed ? Stopwatch.GetElapsedTime(started) : null;
++            ConsoleSafe.WriteColored($"\r{Render(frame, label, elapsed, ConsoleSafe.Width)}", ConsoleColor.DarkCyan);
++            await Task.Delay(s_frameInterval, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+         }
+-        catch (OperationCanceledException)
+-        {
+-        }
+-
+-        ConsoleSafe.ClearLine();
+     }
+ }
+diff --git a/GeminiClientConsole/appsettings.json b/GeminiClientConsole/appsettings.json
+index 47d05bf..7483caa 100644
+--- a/GeminiClientConsole/appsettings.json
++++ b/GeminiClientConsole/appsettings.json
+@@ -10,7 +10,7 @@
+   "GeminiSettings": {
+     "ApiKey": "YOUR_GEMINI_API_KEY_HERE",
+     "BaseUrl": "https://generativelanguage.googleapis.com/",
+-    "DefaultModel": "gemini-2.5-flash",
++    "DefaultModel": "gemini-3.8-flash",
+     "TimeoutSeconds": 100,
+     "MaxRetries": 3,
+     "RetryBaseDelayMilliseconds": 1000,
+diff --git a/GeminiMockApi/Controllers/GeminiController.cs b/GeminiMockApi/Controllers/GeminiController.cs
+index 572f130..45536b3 100644
+--- a/GeminiMockApi/Controllers/GeminiController.cs
++++ b/GeminiMockApi/Controllers/GeminiController.cs
+@@ -1,5 +1,6 @@
+ using System.Text;
+ using System.Text.Json;
++using System.Text.Json.Serialization;
+ using GeminiMockApi.Models;
+ using Microsoft.AspNetCore.Mvc;
+ 
+@@ -10,10 +11,14 @@ namespace GeminiMockApi.Controllers;
+ public sealed class GeminiController(ILogger<GeminiController> logger) : ControllerBase
+ {
+     public const string SimulatePrefix = "simulate:";
++    public const string CutEnding = "cut";
++    public const string LimitEnding = "limit";
++    public const string ErrorEnding = "error";
+ 
+     private static readonly JsonSerializerOptions s_json = new()
+     {
+-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
++        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
++        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+     };
+ 
+     private static readonly string[] s_words =
+@@ -30,7 +35,7 @@ public sealed class GeminiController(ILogger<GeminiController> logger) : Control
+             new GeminiModel(
+                 "models/gemini-mock-turbo",
+                 "Gemini Mock Turbo (Local)",
+-                "Local simulation. Prompts: '100,20,50' (chunks,delayMs,words); 'simulate:429|quota|503|500|400|404|block'",
++                "Local simulation. Prompts: '100,20,50' (chunks,delayMs,words); 'simulate:429|daily|quota|503|500|400|404|block|cut|limit|error'",
+                 ["generateContent"]),
+             new GeminiModel(
+                 "models/gemini-mock-pro",
+@@ -59,7 +64,7 @@ public sealed class GeminiController(ILogger<GeminiController> logger) : Control
+ 
+         logger.LogInformation("generateContent for {Model}", model);
+ 
+-        GeminiResponse response = new([new Candidate(new Content([new Part(Lorem(50))]))]);
++        GeminiResponse response = new([new Candidate(new Content([new Part(Lorem(50))]), FinishReasonFor(EndingOf(prompt)))]);
+         return Ok(response);
+     }
+ 
+@@ -76,7 +81,8 @@ public sealed class GeminiController(ILogger<GeminiController> logger) : Control
+             return;
+         }
+ 
+-        (int chunks, int delay, int words) = ParseStressParameters(prompt);
++        string? ending = EndingOf(prompt);
++        (int chunks, int delay, int words) = ending is null ? ParseStressParameters(prompt) : (5, 200, 10);
+         logger.LogInformation(
+             "streamGenerateContent for {Model}: {Chunks} chunk(s), {Delay}ms delay, {Words} word(s)",
+             model, chunks, delay, words);
+@@ -99,31 +105,55 @@ public sealed class GeminiController(ILogger<GeminiController> logger) : Control
+             }
+ 
+             string text = $"[{i + 1}/{chunks}] {Lorem(words)}";
+-            GeminiResponse payloadChunk = new([new Candidate(new Content([new Part(text)]))]);
++            string? finishReason = i == chunks - 1 ? FinishReasonFor(ending) : null;
++            UsageMetadata? usage = finishReason is null ? null : new(10, 200, chunks * words, 210 + (chunks * words));
++            GeminiResponse payloadChunk = new([new Candidate(new Content([new Part(text)]), finishReason)], usage);
+ 
+             await writer.WriteAsync($"data: {JsonSerializer.Serialize(payloadChunk, s_json)}\n\n");
+             await writer.FlushAsync(HttpContext.RequestAborted);
+         }
+ 
+-        await writer.WriteAsync("data: [DONE]\n\n");
+-        await writer.FlushAsync(HttpContext.RequestAborted);
++        if (ending == ErrorEnding)
++        {
++            await writer.WriteAsync(SimpleEnvelope(503, "UNAVAILABLE", "The model is overloaded. Please try again later."));
++            await writer.FlushAsync(HttpContext.RequestAborted);
++        }
+     }
+ 
+     private static string ExtractPrompt(GeminiRequest? request) =>
+         request?.contents?.LastOrDefault()?.parts?.FirstOrDefault()?.text ?? string.Empty;
+ 
++    private static string? ScenarioOf(string prompt)
++    {
++        string trimmed = prompt.Trim().ToLowerInvariant();
++        return trimmed.StartsWith(SimulatePrefix, StringComparison.Ordinal)
++            ? trimmed[SimulatePrefix.Length..].Trim()
++            : null;
++    }
++
++    private static string? EndingOf(string prompt) => ScenarioOf(prompt) switch
++    {
++        (CutEnding or LimitEnding or ErrorEnding) and var ending => ending,
++        _ => null
++    };
++
++    private static string? FinishReasonFor(string? ending) => ending switch
++    {
++        null => "STOP",
++        LimitEnding => "MAX_TOKENS",
++        _ => null
++    };
++
+     private bool TryBuildSimulation(string prompt, out int? statusCode, out string? payload)
+     {
+         statusCode = null;
+         payload = null;
+ 
+-        string trimmed = prompt.Trim().ToLowerInvariant();
+-        if (!trimmed.StartsWith(SimulatePrefix, StringComparison.Ordinal))
++        if (ScenarioOf(prompt) is not { } scenario)
+         {
+             return false;
+         }
+ 
+-        string scenario = trimmed[SimulatePrefix.Length..].Trim();
+         logger.LogInformation("Simulating scenario: {Scenario}", scenario);
+ 
+         switch (scenario)
+@@ -132,6 +162,10 @@ public sealed class GeminiController(ILogger<GeminiController> logger) : Control
+                 statusCode = 429;
+                 payload = RateLimitEnvelope(quotaZero: false);
+                 return true;
++            case "daily":
++                statusCode = 429;
++                payload = RateLimitEnvelope(quotaZero: false, retryDelay: "63863s");
++                return true;
+             case "quota":
+                 statusCode = 429;
+                 payload = RateLimitEnvelope(quotaZero: true);
+@@ -161,11 +195,11 @@ public sealed class GeminiController(ILogger<GeminiController> logger) : Control
+         }
+     }
+ 
+-    private static string RateLimitEnvelope(bool quotaZero)
++    private static string RateLimitEnvelope(bool quotaZero, string retryDelay = "42s")
+     {
+         string message = quotaZero
+             ? "You exceeded your current quota. limit: 0. Please check your plan and billing details."
+-            : "Resource has been exhausted (e.g. check quota). Please retry in 42.4s.";
++            : $"Resource has been exhausted (e.g. check quota). Please retry in {retryDelay}.";
+ 
+         var envelope = new
+         {
+@@ -179,7 +213,7 @@ public sealed class GeminiController(ILogger<GeminiController> logger) : Control
+                     new Dictionary<string, object>
+                     {
+                         ["@type"] = "type.googleapis.com/google.rpc.RetryInfo",
+-                        ["retryDelay"] = "42s"
++                        ["retryDelay"] = retryDelay
+                     }
+                 }
+             }
+diff --git a/GeminiMockApi/GeminiMockApi.http b/GeminiMockApi/GeminiMockApi.http
+index 89579a6..cce0783 100644
+--- a/GeminiMockApi/GeminiMockApi.http
++++ b/GeminiMockApi/GeminiMockApi.http
+@@ -32,6 +32,14 @@ Content-Type: application/json
+   "contents": [ { "role": "user", "parts": [ { "text": "simulate:429" } ] } ]
+ }
+ 
++### Simulate a daily limit that asks for a 17-hour wait
++POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
++Content-Type: application/json
++
++{
++  "contents": [ { "role": "user", "parts": [ { "text": "simulate:daily" } ] } ]
++}
++
+ ### Simulate a free-tier quota of zero
+ POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
+ Content-Type: application/json
+@@ -56,4 +64,28 @@ Content-Type: application/json
+   "contents": [ { "role": "user", "parts": [ { "text": "simulate:block" } ] } ]
+ }
+ 
++### Stream an answer that stops without a finish reason
++POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:streamGenerateContent?alt=sse
++Content-Type: application/json
++
++{
++  "contents": [ { "role": "user", "parts": [ { "text": "simulate:cut" } ] } ]
++}
++
++### Stream an answer that reaches the output limit
++POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:streamGenerateContent?alt=sse
++Content-Type: application/json
++
++{
++  "contents": [ { "role": "user", "parts": [ { "text": "simulate:limit" } ] } ]
++}
++
++### Stream an answer that ends in a 503 error
++POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:streamGenerateContent?alt=sse
++Content-Type: application/json
++
++{
++  "contents": [ { "role": "user", "parts": [ { "text": "simulate:error" } ] } ]
++}
++
+ ###
+diff --git a/GeminiMockApi/Models/GeminiDTOs.cs b/GeminiMockApi/Models/GeminiDTOs.cs
+index 6c41bb8..c00dc53 100644
+--- a/GeminiMockApi/Models/GeminiDTOs.cs
++++ b/GeminiMockApi/Models/GeminiDTOs.cs
+@@ -11,9 +11,11 @@ public record GeminiModel(
+ 
+ public record GeminiRequest(List<Content>? contents);
+ 
+-public record GeminiResponse(List<Candidate> candidates);
++public record GeminiResponse(List<Candidate> candidates, UsageMetadata? usageMetadata = null);
+ 
+-public record Candidate(Content content, string finishReason = "STOP", int index = 0);
++public record Candidate(Content content, string? finishReason = "STOP", int index = 0);
++
++public record UsageMetadata(int promptTokenCount, int thoughtsTokenCount, int candidatesTokenCount, int totalTokenCount);
+ 
+ public record Content(List<Part>? parts, string role = "model");
+ 
+diff --git a/GeminiMockApi/Program.cs b/GeminiMockApi/Program.cs
+index 771fb0c..6f13a2e 100644
+--- a/GeminiMockApi/Program.cs
++++ b/GeminiMockApi/Program.cs
+@@ -25,7 +25,7 @@ public static class Program
+         Console.WriteLine("=================================================");
+         Console.WriteLine("   ♊ GEMINI MOCK API RUNNING");
+         Console.WriteLine($"   📡 Listening on: {ListenUrl}");
+-        Console.WriteLine("   🧪 Prompts: 'chunks,delayMs,words' or 'simulate:429|quota|503|500|400|404|block'");
++        Console.WriteLine("   🧪 Prompts: 'chunks,delayMs,words' or 'simulate:429|daily|quota|503|500|400|404|block|cut|limit|error'");
+         Console.ResetColor();
+ 
+         app.Run(ListenUrl);
+diff --git a/README.md b/README.md
+index ccd4010..651728a 100644
+--- a/README.md
++++ b/README.md
+@@ -10,20 +10,24 @@ including failures and how long they took.
+ 
+ ## Features
+ 
+-- **Real-time streaming** over Server-Sent Events, with live metrics (time-to-first-token, tokens/s).
++- **Real-time streaming** over Server-Sent Events, with a running timer while the model thinks and
++  metrics afterwards (time to first token, tokens/s from that point on).
++- **No silent cut-offs**: an answer the model did not finish is marked as incomplete, with the reason,
++  and kept so you can ask it to continue.
+ - **Multi-turn conversations** with in-session context; `reset` starts fresh.
+ - **Environment grounding you can inspect**: the model is told the local date/time, OS, shell, locale
+   and what this client can do. Project and hardware facts stay private until you enable them. Type
+   `context` to see the exact text that is sent. No machine name, user name, addresses or serial
+   numbers, no elevated privileges and no external processes.
+ - **Robust error handling**: Gemini's error envelope is parsed into typed, categorized errors;
+-  transient failures (429/503/5xx) are retried automatically, honouring the server's suggested
+-  retry delay; free-tier "not available on your plan" responses are recognised and explained.
++  transient failures (429/503/5xx) are retried automatically, but not when the server asks for a
++  longer wait than you allow; free-tier "not available on your plan" responses are explained.
+ - **Honest telemetry**: every attempt is recorded — successes, empties, failures, and cancellations
+   — so the session summary shows success rate, average time-to-failure, average time-to-first-token,
+   and failures grouped by type.
+-- **Sensible model selection**: stable, general-purpose text models are preferred; preview and
+-  specialised (image/TTS/robotics/…) models are labelled and never chosen as the default.
++- **Sensible model selection**: stable, general-purpose text models are preferred, newest first;
++  preview and specialised (image/video/speech/robotics/…) models are labelled and never chosen as the
++  default.
+ - **Clean console, complete logs**: the console is reserved for the UI; all diagnostics go to a
+   per-session log file, so nothing interleaves with your prompts and responses.
+ - **Paste-safe prompt**: several pasted lines become one prompt, sent only when you press Enter.
+@@ -67,7 +71,7 @@ Example `appsettings.json`:
+   "GeminiSettings": {
+     "ApiKey": "YOUR_GEMINI_API_KEY_HERE",
+     "BaseUrl": "https://generativelanguage.googleapis.com/",
+-    "DefaultModel": "gemini-2.5-flash",
++    "DefaultModel": "gemini-3.8-flash",
+     "TimeoutSeconds": 100,
+     "MaxRetries": 3,
+     "RetryBaseDelayMilliseconds": 1000,
+@@ -82,15 +86,18 @@ Example `appsettings.json`:
+ | --- | --- | --- |
+ | `ApiKey` | *(none)* | Required. Your Gemini API key. |
+ | `BaseUrl` | `https://generativelanguage.googleapis.com/` | Absolute http/https endpoint; point it at the mock API for offline work. |
+-| `DefaultModel` | *(none)* | Skips the interactive model picker when set. |
++| `DefaultModel` | *(none)* | Skips the interactive model picker when set. The shipped `appsettings.json` sets `gemini-3.8-flash`. |
+ | `ModelPreference` | `Fastest` | `Fastest`, `MostCapable`, or `Balanced`. |
+-| `TimeoutSeconds` | `100` | Per-call timeout for non-streaming requests (1–3600). Streaming has no overall timeout so long generations aren't cut off. |
++| `TimeoutSeconds` | `100` | Per-call timeout for non-streaming requests (1–3600). Streaming has no timeout, because some models think for many minutes; Ctrl+C cancels. |
+ | `MaxRetries` | `3` | Bound on automatic retries of transient failures (0–10). |
+ | `RetryBaseDelayMilliseconds` | `1000` | First backoff step; doubles per attempt with jitter. |
+-| `MaxRetryDelayMilliseconds` | `60000` | Ceiling applied to backoff and to server-suggested delays. |
++| `MaxRetryDelayMilliseconds` | `60000` | Longest wait before a retry. If the server asks for more, the request fails at once. |
+ | `EnableDetailedLogging` | `false` | Logs everything the app reports, even if the `Logging` section asks for less. |
+ | `ContextSections` | `default` | Environment sections sent with each prompt; see [Environment context](#environment-context). |
+ 
++The `model` and `context` commands last for one session. To start every session the same way, set
++`DefaultModel` and `ContextSections` in your per-user config file.
++
+ Settings are validated on first use; an invalid combination fails fast with every problem listed at
+ once rather than one at a time.
+ 
+@@ -138,7 +145,7 @@ each shell sets on Windows. On macOS the login shell is reported and labelled as
+ | `stream` | Toggle streaming vs. standard responses |
+ | `help` / `?` | Show the command help |
+ 
+-Anything else you type is sent to the model.
++Anything else you type is sent to the model. The line above the prompt names the model in use.
+ 
+ ### Pasting several lines
+ 
+@@ -159,11 +166,27 @@ prompt or command.
+ Press **Ctrl+C** to cancel a running request; anything typed or pasted meanwhile is discarded. Press it
+ again, or press it at the prompt, to exit.
+ 
++### Unfinished answers
++
++An answer counts as finished only when the model says so. Otherwise the app says what happened:
++
++| Message | Meaning |
++| --- | --- |
++| cut off at the model's output limit | The model ran out of output tokens. Thinking uses the same allowance, so this can follow a long wait. |
++| cut off (finish reason: …) | The model stopped for another reason, such as `SAFETY` |
++| ended before the model finished it | The stream closed without a finish reason |
++| connection was lost, or an API error | The answer broke off part-way |
++
++The text that arrived stays on screen, in the log and in the conversation, so you can ask the model to
++continue. The attempt counts as a failure in the statistics.
++
+ ## Logs and diagnostics
+ 
+ Each session writes a human-readable conversation log and a separate diagnostics log to the per-user
+ data directory. The diagnostics log records the app at `Debug` level: startup facts, the system
+-instruction of every request, retries, token usage and full error detail. The API key is not logged.
++instruction of every request, each attempt and retry with its duration, when the first text arrived, the
++finish reason, token usage (thinking included), unreadable data and the server's own error text. The API
++key is not logged.
+ 
+ - Linux: `$XDG_DATA_HOME/gemini-client/logs/` (default `~/.local/share/gemini-client/logs/`)
+ - macOS: `~/Library/Application Support/GeminiClient/logs/`
+@@ -179,7 +202,7 @@ contains any environment sections you enabled. To quieten it, set `Logging:LogLe
+   session-statistics aggregation.
+ - **`GeminiClientConsole/`** — the interactive CLI: REPL, rendering, commands, and logging.
+ - **`GeminiMockApi/`** — a local mock of the Gemini endpoints, including on-demand error scenarios
+-  (`simulate:429|quota|503|500|400|404|block`) for offline testing.
++  (`simulate:429|daily|quota|503|500|400|404|block|cut|limit|error`) for offline testing.
+ - **`GeminiClient.Tests/`** — xUnit tests covering the library and the console's input handling, session
+   loop and file-facing pieces.
+ - **`Directory.Build.props` / `Directory.Packages.props`** — single source of truth for the version
+@@ -207,10 +230,19 @@ dotnet run --project GeminiMockApi
+ ```
+ 
+ Then set `GeminiSettings:BaseUrl` to the address the mock prints (for example
+-`http://localhost:5057/`) and use any non-empty API key. Prompt the model with
+-`simulate:429`, `simulate:quota`, `simulate:503`, `simulate:500`, `simulate:400`, `simulate:404`, or
+-`simulate:block` to exercise each error path. The mock also serves its OpenAPI document at
+-`/openapi/v1.json`.
++`http://localhost:5000/`) and use any non-empty API key. The mock also serves its OpenAPI document at
++`/openapi/v1.json`. These prompts exercise the error paths:
++
++| Prompt | Effect |
++| --- | --- |
++| `simulate:429`, `503`, `500`, `400`, `404` | That HTTP error |
++| `simulate:daily` | A rate limit that asks for a 17-hour wait |
++| `simulate:quota` | A free-tier limit of zero |
++| `simulate:block` | A blocked prompt |
++| `simulate:cut` | An answer that ends without a finish reason |
++| `simulate:limit` | An answer that reaches the output limit |
++| `simulate:error` | A streamed answer that ends in a 503 error |
++| `20,50,10` | 20 chunks, 50 ms apart, 10 words each |
+ 
+ ## Publishing
+ 
+diff --git a/changelog.md b/changelog.md
+index 488c675..d2643ba 100644
+--- a/changelog.md
++++ b/changelog.md
+@@ -18,7 +18,14 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
+ - Releases for `linux-arm64`, `win-arm64`, `osx-arm64` and `osx-x64`.
+ - Pasted lines are held as one prompt: Enter sends, more text extends it, `cancel` drops it, `exit`
+   leaves without sending.
+-- ADR-0015 (selectable environment context), ADR-0016 (CI signals) and ADR-0017 (pasted input).
++- Answers the model did not finish are reported with the reason, kept in the conversation and written to
++  the log. `GeminiErrorKind.Incomplete` and `GeminiApiException.PartialText` expose this to library users.
++- A running timer while waiting for a streamed answer, and the model in use shown above the prompt.
++- The diagnostics log records the duration of each attempt, the time to the first text, the finish
++  reason, thinking tokens, unreadable data and the server's error text with the API key removed.
++- Mock API scenarios `daily`, `cut`, `limit` and `error`.
++- ADR-0015 (selectable environment context), ADR-0016 (CI signals), ADR-0017 (pasted input), ADR-0018
++  (finished answers) and ADR-0019 (waiting and retrying).
+ 
+ ### Changed
+ - The machine name, user name, uptime and .NET runtime are no longer sent. The working directory and
+@@ -30,8 +37,27 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
+ - macOS runs in its own workflow, so a failed or queued macOS runner no longer fails or delays CI.
+ - Releases run the tests first, build each platform independently and publish those that succeed.
+ - The code-quality job uses the SDK's recommended rules and now fails when it finds something.
++- The default model is `gemini-3.8-flash`. Google has closed `gemini-2.5-flash` to new projects, and
++  `gemini-2.0-flash` in the offline list has been shut down. Existing config files are not touched.
++- `GenerateContentAsync` throws for an answer cut off at the output limit instead of returning the part
++  that arrived; the part is in `PartialText`.
++- A rate limit shows its wait as `17h 44m` rather than in seconds, and once rather than twice. "Not found"
++  errors include the server's explanation.
++- The mock API ends streams with a finish reason and token usage, like the real API, not `[DONE]`.
+ 
+ ### Fixed
++- A streamed answer that was cut off, blocked or ended in an error was shown, logged and counted as a
++  success.
++- Only the first part of each streamed chunk was shown.
++- When the server asked for a longer wait than `MaxRetryDelayMilliseconds`, the app still sent every retry
++  early. A daily limit cost three minutes and four requests before it was reported.
++- Tokens per second included the wait for the first token. It is left out when an answer arrives in one
++  piece, where it means nothing.
++- Session duration started at the end of the first request.
++- Models newer than 3.5 were ranked below it, Gemini 4 came last among stable models, and video and
++  transcription models were offered as chat models.
++- CA2027: waiting for a request left a timer running after the request had finished.
++- The install script wrote a `StreamingEnabled` setting that does not exist.
+ - Pasting several lines sent each one as a separate request.
+ - Ctrl+C started the next queued line instead of returning to the prompt, and did nothing at all while
+   a large paste was queued. It now always arrives, and cancelling discards queued input.
+diff --git a/docs/adr/0008-transient-retry-timeouts-and-cancellation.md b/docs/adr/0008-transient-retry-timeouts-and-cancellation.md
+index fa47b19..85ae05a 100644
+--- a/docs/adr/0008-transient-retry-timeouts-and-cancellation.md
++++ b/docs/adr/0008-transient-retry-timeouts-and-cancellation.md
+@@ -1,6 +1,6 @@
+ # ADR-0008: Transient retry, timeouts, and cancellation
+ 
+-- Status: Accepted
++- Status: Accepted, amended by ADR-0019
+ - Date: 2026-07-11
+ 
+ ## Context
+diff --git a/docs/adr/0018-an-answer-is-finished-when-the-model-says-so.md b/docs/adr/0018-an-answer-is-finished-when-the-model-says-so.md
+new file mode 100644
+index 0000000..758bad0
+--- /dev/null
++++ b/docs/adr/0018-an-answer-is-finished-when-the-model-says-so.md
+@@ -0,0 +1,37 @@
++# ADR-0018: An answer is finished when the model says so
++
++- Status: Accepted
++- Date: 2026-12-28
++
++## Context
++
++A model answered after ten minutes and stopped in the middle of a sentence. The app reported success.
++
++The streaming code read text until the stream ended and looked at nothing else, so four different endings
++looked like a finished answer: the output limit, a safety stop, an error sent after the text, and a stream
++that simply closed. Google documents an empty finish reason as meaning that the model is still
++generating, and its own SDK keeps an answer in the chat history only once a finish reason has arrived. The
++mock API hid the problem by ending every stream with `[DONE]`, a marker from other APIs.
++
++Errors after the start of a stream arrive either as a `data:` event or as plain JSON without one. A lost
++connection was already noticed, because .NET throws when a response body ends early, but the text received
++so far was dropped.
++
++## Decision
++
++- `GeminiAnswer` collects an answer and decides whether it is finished, for streamed and single responses
++  alike. `STOP` means finished. `[DONE]` is still accepted, for servers that only imitate the API.
++- Anything else ends in a `GeminiApiException` after the text has been delivered. `PartialText` carries what
++  arrived. `GeminiErrorKind.Incomplete` covers answers that stopped early.
++- Lines that are not Server-Sent Events are collected and read as one JSON document at the end.
++- Data that cannot be read is logged, and the answer is reported as incomplete.
++- All text parts of a chunk are used. Parts marked as thoughts are not part of the answer.
++- The console keeps partial text on screen, in the log and in the conversation, and counts the attempt as
++  failed. This matches what it already did for cancelled requests.
++
++## Consequences
++
++- The reason for a cut-off is visible at once, and the log holds the token counts needed to explain it.
++- An answer with no text and no finish reason is still reported as empty.
++- `GenerateContentAsync` no longer returns a cut-off answer as if it were complete, which callers must handle.
++- An API that never sends a finish reason would have every answer marked as incomplete.
+diff --git a/docs/adr/0019-show-the-wait-and-retry-only-when-it-can-help.md b/docs/adr/0019-show-the-wait-and-retry-only-when-it-can-help.md
+new file mode 100644
+index 0000000..8fc6c55
+--- /dev/null
++++ b/docs/adr/0019-show-the-wait-and-retry-only-when-it-can-help.md
+@@ -0,0 +1,33 @@
++# ADR-0019: Show the wait, and retry only when it can help
++
++- Status: Accepted
++- Date: 2026-12-28
++
++Amends ADR-0008.
++
++## Context
++
++Models that think before answering can take minutes to send their first token. The console printed one
++line and then looked frozen.
++
++ADR-0008 retries transient failures and caps the server's suggested delay at `MaxRetryDelayMilliseconds`.
++When a daily limit asked for a wait of 17 hours, the client waited 60 seconds, was refused again, and
++repeated that twice more. The user learned about the limit three minutes late, on every prompt.
++
++## Decision
++
++- The console shows a running timer until the first text arrives, streaming or not.
++- Streaming still has no timeout, neither for the first token nor between chunks. The request that prompted
++  this record took ten minutes to start and then answered. A limit short enough to be useful would have
++  thrown that answer away, and only the user knows how long it is worth waiting. Ctrl+C always works
++  (ADR-0017).
++- If the server asks for a longer wait than `MaxRetryDelayMilliseconds`, the client does not retry. Trying
++  earlier than the server allows cannot succeed.
++- Speed is measured from the first token, and only when the answer took at least half a second to arrive.
++- Every attempt is logged with its duration, so a long wait can be told apart from hidden retries.
++
++## Consequences
++
++- Daily limits are reported immediately; short rate limits are still waited out.
++- `MaxRetryDelayMilliseconds` set to 0 now also turns off retries that come with a suggested delay.
++- A connection that stays open but goes silent waits until the user cancels it.
+diff --git a/docs/adr/README.md b/docs/adr/README.md
+index f70ef41..ac7077b 100644
+--- a/docs/adr/README.md
++++ b/docs/adr/README.md
+@@ -19,7 +19,7 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather
+ | [0005](0005-configuration-resolution-for-a-global-cli-tool.md) | Configuration resolution for a global CLI tool | Accepted |
+ | [0006](0006-logging-to-file-console-reserved-for-ui.md) | Logging to a file; console reserved for the UI | Accepted |
+ | [0007](0007-typed-api-errors-and-user-messaging.md) | Typed API errors and user-facing messaging | Accepted |
+-| [0008](0008-transient-retry-timeouts-and-cancellation.md) | Transient retry, timeouts, and cancellation | Accepted |
++| [0008](0008-transient-retry-timeouts-and-cancellation.md) | Transient retry, timeouts, and cancellation | Accepted, amended by ADR-0019 |
+ | [0009](0009-environment-context-grounding.md) | Environment-context grounding of the model | Superseded by ADR-0015 |
+ | [0010](0010-model-ranking-and-session-telemetry.md) | Model ranking and session telemetry | Accepted |
+ | [0011](0011-cross-platform-data-locations-no-root.md) | Cross-platform data locations, no root required | Accepted |
+@@ -29,3 +29,5 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather
+ | [0015](0015-selectable-environment-context.md) | Selectable, inspectable environment context | Accepted |
+ | [0016](0016-ci-signals-that-mean-something.md) | CI signals that mean something | Accepted |
+ | [0017](0017-pasted-input-is-one-prompt.md) | Pasted input is one prompt, and Ctrl+C always arrives | Accepted |
++| [0018](0018-an-answer-is-finished-when-the-model-says-so.md) | An answer is finished when the model says so | Accepted |
++| [0019](0019-show-the-wait-and-retry-only-when-it-can-help.md) | Show the wait, and retry only when it can help | Accepted |
+diff --git a/install-gemini-client.sh b/install-gemini-client.sh
+index 3f9578c..afc535f 100644
+--- a/install-gemini-client.sh
++++ b/install-gemini-client.sh
+@@ -117,8 +117,7 @@ else
+     "GeminiSettings": {
+         "ApiKey": "YOUR_GEMINI_API_KEY_HERE",
+         "BaseUrl": "https://generativelanguage.googleapis.com/",
+-        "DefaultModel": "gemini-2.5-flash",
+-        "StreamingEnabled": true
++        "DefaultModel": "gemini-3.8-flash"
+     }
+ }
+ EOF
