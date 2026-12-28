@@ -62,7 +62,7 @@ public sealed class PromptReader
                 BufferKey();
             }
 
-            await Task.WhenAny(work, Task.Delay(s_requestPollInterval));
+            await work.WaitAsync(s_requestPollInterval).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         await work;

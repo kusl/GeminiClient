@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
@@ -16,6 +17,9 @@ public sealed class GeminiApiClient : IGeminiApiClient
 
     private const string TimeoutMessage = "The request timed out before the server responded.";
     private const string NetworkMessage = "Could not reach the Gemini API. Check your internet connection.";
+    private const string ConnectionLostMessage = "The connection was lost while the answer was arriving.";
+    private const int MaxUnframedLength = 100_000;
+    private const int MaxLoggedLength = 2_000;
 
     private readonly HttpClient _httpClient;
     private readonly GeminiApiOptions _options;
@@ -63,6 +67,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
 
         Uri requestUri = BuildRequestUri(modelName, GenerateContentMethod, sse: false);
         string json = SerializeRequest(modelName, history);
+        long started = Stopwatch.GetTimestamp();
 
         using CancellationTokenSource timeout = CreateLinkedTimeout(cancellationToken, out CancellationToken effective);
 
@@ -90,11 +95,17 @@ public sealed class GeminiApiClient : IGeminiApiClient
                 innerException: ex);
         }
 
-        ThrowIfBlocked(parsed);
-        LogUsage(parsed);
-
-        _logger.LogInformation("Received response from {Model}", modelName);
-        return parsed?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
+        GeminiAnswer answer = new();
+        try
+        {
+            answer.Add(parsed);
+            answer.EnsureComplete();
+            return answer.Text;
+        }
+        finally
+        {
+            LogAnswer(GenerateContentMethod, modelName, answer, started, chunks: 1);
+        }
     }
 
     public async IAsyncEnumerable<string> StreamGenerateContentAsync(
@@ -107,47 +118,72 @@ public sealed class GeminiApiClient : IGeminiApiClient
 
         Uri requestUri = BuildRequestUri(modelName, StreamGenerateContentMethod, sse: true);
         string json = SerializeRequest(modelName, history);
+        long started = Stopwatch.GetTimestamp();
 
         _logger.LogInformation("Opening stream to {Model} with {Count} history item(s)", modelName, history.Count);
 
-        HttpResponseMessage response = await SendWithRetryAsync(
+        using HttpResponseMessage response = await SendWithRetryAsync(
             () => CreateSseRequest(requestUri, json),
             HttpCompletionOption.ResponseHeadersRead,
             StreamGenerateContentMethod,
             cancellationToken,
             cancellationToken);
 
-        using (response)
-        using (Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken))
-        using (StreamReader reader = new(stream, Encoding.UTF8))
-        {
-            while (true)
-            {
-                string? line = await reader.ReadLineAsync(cancellationToken);
-                if (line is null)
-                {
-                    break;
-                }
+        using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using StreamReader reader = new(stream, Encoding.UTF8);
 
+        GeminiAnswer answer = new();
+        StringBuilder unframed = new();
+        int chunks = 0;
+
+        try
+        {
+            while (await ReadStreamLineAsync(reader, answer, cancellationToken) is { } line)
+            {
                 if (!SseEventReader.TryGetData(line, out string payload))
                 {
+                    if (!SseEventReader.IsField(line) && unframed.Length < MaxUnframedLength)
+                    {
+                        unframed.AppendLine(line);
+                    }
+
                     continue;
                 }
 
                 if (SseEventReader.IsDone(payload))
                 {
+                    answer.MarkDone();
                     break;
                 }
 
-                string? chunk = TryExtractChunk(payload);
-                if (!string.IsNullOrEmpty(chunk))
+                string text = AddChunk(answer, payload);
+                if (text.Length == 0)
                 {
-                    yield return chunk;
+                    continue;
                 }
-            }
-        }
 
-        _logger.LogInformation("Stream completed for {Model}", modelName);
+                if (++chunks == 1)
+                {
+                    _logger.LogInformation(
+                        "First text from {Model} after {Elapsed}",
+                        modelName, Formatting.Elapsed(Stopwatch.GetElapsedTime(started)));
+                }
+
+                yield return text;
+            }
+
+            if (unframed.Length > 0 && AddChunk(answer, unframed.ToString()) is { Length: > 0 } remainder)
+            {
+                chunks++;
+                yield return remainder;
+            }
+
+            answer.EnsureComplete();
+        }
+        finally
+        {
+            LogAnswer(StreamGenerateContentMethod, modelName, answer, started, chunks);
+        }
     }
 
     private Uri BuildRequestUri(string modelName, string method, bool sse)
@@ -207,6 +243,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
             callerToken.ThrowIfCancellationRequested();
             lastError = null;
 
+            long started = Stopwatch.GetTimestamp();
             HttpResponseMessage? response = null;
             using (HttpRequestMessage request = requestFactory())
             {
@@ -232,28 +269,45 @@ public sealed class GeminiApiClient : IGeminiApiClient
             {
                 if (response.IsSuccessStatusCode)
                 {
+                    _logger.LogDebug(
+                        "{Operation} attempt {Attempt}/{Max} answered HTTP {Code} after {Elapsed}",
+                        operation, attempt, maxAttempts, (int)response.StatusCode, Formatting.Elapsed(Stopwatch.GetElapsedTime(started)));
                     return response;
                 }
 
-                string errorBody = await ReadBodyAsync(response, effectiveToken);
+                string errorBody = Redact(await ReadBodyAsync(response, effectiveToken));
                 HttpStatusCode status = response.StatusCode;
                 response.Dispose();
 
                 lastError = GeminiErrorParser.FromHttpResponse(status, errorBody);
                 _logger.LogDebug(
-                    "{Operation} attempt {Attempt}/{Max} failed: HTTP {Code} ({Kind})",
-                    operation, attempt, maxAttempts, (int)status, lastError.Kind);
+                    "{Operation} attempt {Attempt}/{Max} failed after {Elapsed}: HTTP {Code} ({Kind}): {Body}",
+                    operation,
+                    attempt,
+                    maxAttempts,
+                    Formatting.Elapsed(Stopwatch.GetElapsedTime(started)),
+                    (int)status,
+                    lastError.Kind,
+                    Formatting.Truncate(errorBody, MaxLoggedLength));
             }
             else
             {
                 _logger.LogDebug(
-                    "{Operation} attempt {Attempt}/{Max} failed: {Kind}",
-                    operation, attempt, maxAttempts, lastError!.Kind);
+                    "{Operation} attempt {Attempt}/{Max} failed after {Elapsed}: {Kind}",
+                    operation, attempt, maxAttempts, Formatting.Elapsed(Stopwatch.GetElapsedTime(started)), lastError!.Kind);
             }
 
             bool canRetry = attempt < maxAttempts && lastError!.IsTransient && !callerToken.IsCancellationRequested;
             if (!canRetry)
             {
+                break;
+            }
+
+            if (!GeminiRetryPolicy.CanWaitFor(lastError.RetryAfter, _options.MaxRetryDelay))
+            {
+                _logger.LogInformation(
+                    "Not retrying {Operation}: the server asked for {Requested}, longer than the {Maximum} limit",
+                    operation, Formatting.Elapsed(lastError.RetryAfter!.Value), Formatting.Elapsed(_options.MaxRetryDelay));
                 break;
             }
 
@@ -269,7 +323,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
                 continue;
             }
 
-            _logger.LogDebug("Retrying {Operation} in {Seconds:0.#}s", operation, delay.TotalSeconds);
+            _logger.LogInformation("Retrying {Operation} in {Delay}", operation, Formatting.Elapsed(delay));
 
             try
             {
@@ -318,59 +372,65 @@ public sealed class GeminiApiClient : IGeminiApiClient
         }
     }
 
-    private string? TryExtractChunk(string jsonData)
+    private async Task<string?> ReadStreamLineAsync(
+        StreamReader reader,
+        GeminiAnswer answer,
+        CancellationToken cancellationToken)
     {
         try
         {
-            GeminiResponse? chunk = JsonSerializer.Deserialize(jsonData, GeminiJsonContext.Default.GeminiResponse);
-            return chunk?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
+            return await reader.ReadLineAsync(cancellationToken);
+        }
+        catch (IOException ex) when (answer.FinishReason is not null)
+        {
+            _logger.LogDebug(ex, "The connection was lost after the answer had finished");
+            return null;
+        }
+        catch (IOException ex)
+        {
+            throw new GeminiApiException(ConnectionLostMessage, GeminiErrorKind.Network, isTransient: true, innerException: ex)
+            {
+                PartialText = answer.Text
+            };
+        }
+    }
+
+    private string AddChunk(GeminiAnswer answer, string json)
+    {
+        GeminiResponse? chunk;
+        try
+        {
+            chunk = JsonSerializer.Deserialize(json, GeminiJsonContext.Default.GeminiResponse);
         }
         catch (JsonException ex)
         {
-            _logger.LogDebug(ex, "Skipped an unparseable SSE data line.");
-            return null;
+            answer.MarkUnreadable();
+            _logger.LogWarning(ex, "Skipped unreadable stream data: {Data}", Formatting.Truncate(json, MaxLoggedLength));
+            return string.Empty;
         }
+
+        return answer.Add(chunk);
     }
 
-    private static void ThrowIfBlocked(GeminiResponse? response)
+    private string Redact(string text) => text.Replace(_options.ApiKey!, "(API key)", StringComparison.Ordinal);
+
+    private void LogAnswer(string operation, string modelName, GeminiAnswer answer, long started, int chunks)
     {
-        if (response is null)
+        _logger.LogInformation(
+            "{Operation} from {Model} ended after {Elapsed}: finish reason {FinishReason}, {Chunks} chunk(s), {Characters} character(s), {Unreadable} unreadable part(s)",
+            operation,
+            modelName,
+            Formatting.Elapsed(Stopwatch.GetElapsedTime(started)),
+            answer.FinishReason ?? "(none)",
+            chunks,
+            answer.Length,
+            answer.UnreadableParts);
+
+        if (answer.Usage is { } usage)
         {
-            return;
-        }
-
-        string? blockReason = response.PromptFeedback?.BlockReason;
-        bool hasCandidates = response.Candidates is { Count: > 0 };
-
-        if (!string.IsNullOrEmpty(blockReason) && !hasCandidates)
-        {
-            throw new GeminiApiException(
-                $"The prompt was blocked by the API (reason: {blockReason}). Try rephrasing your request.",
-                GeminiErrorKind.ContentBlocked);
-        }
-
-        Candidate? first = hasCandidates ? response.Candidates[0] : null;
-        string? finishReason = first?.FinishReason;
-        bool hasText = !string.IsNullOrEmpty(first?.Content?.Parts?.FirstOrDefault()?.Text);
-
-        if (!hasText
-            && !string.IsNullOrEmpty(finishReason)
-            && !finishReason.Equals("STOP", StringComparison.OrdinalIgnoreCase)
-            && !finishReason.Equals("MAX_TOKENS", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new GeminiApiException(
-                $"The response was withheld (finish reason: {finishReason}).",
-                GeminiErrorKind.ContentBlocked);
-        }
-    }
-
-    private void LogUsage(GeminiResponse? response)
-    {
-        if (response?.UsageMetadata is { } usage)
-        {
-            _logger.LogDebug(
-                "Token usage — prompt: {Prompt}, candidates: {Candidates}, total: {Total}",
-                usage.PromptTokenCount, usage.CandidatesTokenCount, usage.TotalTokenCount);
+            _logger.LogInformation(
+                "Token usage: prompt {Prompt}, thinking {Thoughts}, answer {Candidates}, total {Total}",
+                usage.PromptTokenCount, usage.ThoughtsTokenCount, usage.CandidatesTokenCount, usage.TotalTokenCount);
         }
     }
 }

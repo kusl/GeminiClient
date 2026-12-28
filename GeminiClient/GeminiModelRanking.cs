@@ -1,8 +1,10 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using GeminiClient.Models;
 
 namespace GeminiClient;
 
-public static class GeminiModelRanking
+public static partial class GeminiModelRanking
 {
     public const string GenerateContentMethod = "generateContent";
     public const string PredictMethod = "predict";
@@ -10,18 +12,13 @@ public static class GeminiModelRanking
     private static readonly string[] s_specialisedMarkers =
     [
         "image", "vision", "tts", "audio", "speech", "embedding", "aqa",
-        "robotics", "computer-use", "lyria", "music", "deep-research", "antigravity", "nano-banana"
+        "robotics", "computer-use", "lyria", "music", "deep-research", "antigravity", "nano-banana",
+        "omni", "transcribe"
     ];
 
     private static readonly string[] s_unstableMarkers =
     [
         "preview", "experimental", "-exp", "learnlm"
-    ];
-
-    private static readonly (string Token, int Weight)[] s_versionWeights =
-    [
-        ("3.5", 55), ("3.1", 53), ("3-", 50), ("3.", 50),
-        ("2.5", 40), ("2.0", 30), ("1.5", 20)
     ];
 
     public static bool IsSpecialised(string identifier) => ContainsAny(identifier, s_specialisedMarkers);
@@ -130,15 +127,18 @@ public static class GeminiModelRanking
 
     public static int VersionScore(string identifier)
     {
-        foreach ((string token, int weight) in s_versionWeights)
+        Match version = VersionPattern().Match(identifier);
+        if (!version.Success)
         {
-            if (identifier.Contains(token, StringComparison.OrdinalIgnoreCase))
-            {
-                return weight;
-            }
+            return 0;
         }
 
-        return 0;
+        int major = int.Parse(version.Groups["major"].ValueSpan, CultureInfo.InvariantCulture);
+        int minor = version.Groups["minor"] is { Success: true } group
+            ? int.Parse(group.ValueSpan, CultureInfo.InvariantCulture)
+            : 0;
+
+        return Math.Max(0, (major * 20) + (minor * 2) - 10);
     }
 
     private static GeminiModel? MostCapable(List<GeminiModel> eligible)
@@ -171,4 +171,7 @@ public static class GeminiModelRanking
 
         return false;
     }
+
+    [GeneratedRegex(@"^gemini-(?:[a-z]+-)*(?<major>\d{1,2})(?:\.(?<minor>\d{1,2}))?(?=-|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionPattern();
 }

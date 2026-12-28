@@ -10,6 +10,8 @@ public enum RequestOutcome
 
 public sealed record RequestRecord
 {
+    public static readonly TimeSpan MinimumMeasurableTime = TimeSpan.FromMilliseconds(500);
+
     public required string Model { get; init; }
     public required bool Streaming { get; init; }
     public required RequestOutcome Outcome { get; init; }
@@ -22,6 +24,12 @@ public sealed record RequestRecord
 
     public bool IsSuccess => Outcome == RequestOutcome.Success;
     public bool IsFailure => Outcome == RequestOutcome.Failed;
+
+    public TimeSpan WritingTime => Elapsed - (TimeToFirstToken ?? TimeSpan.Zero);
+
+    public double? TokensPerSecond => WritingTime < MinimumMeasurableTime
+        ? null
+        : Formatting.EstimateTokens(ResponseLength) / WritingTime.TotalSeconds;
 }
 
 public sealed record ModelUsage(string Model, int Attempts, int Successes, TimeSpan? AverageSuccessTime);
@@ -29,6 +37,14 @@ public sealed record ModelUsage(string Model, int Attempts, int Successes, TimeS
 public sealed class SessionStatistics
 {
     private readonly List<RequestRecord> _records = [];
+    private readonly DateTimeOffset _startedAt;
+
+    public SessionStatistics()
+        : this(DateTimeOffset.Now)
+    {
+    }
+
+    public SessionStatistics(DateTimeOffset startedAt) => _startedAt = startedAt;
 
     public IReadOnlyList<RequestRecord> Records => _records;
 
@@ -70,8 +86,7 @@ public sealed class SessionStatistics
         }
     }
 
-    public TimeSpan SessionDuration =>
-        _records.Count == 0 ? TimeSpan.Zero : DateTimeOffset.Now - _records[0].Timestamp;
+    public TimeSpan SessionDuration => DateTimeOffset.Now - _startedAt;
 
     public IReadOnlyDictionary<string, int> FailureCategories =>
         _records

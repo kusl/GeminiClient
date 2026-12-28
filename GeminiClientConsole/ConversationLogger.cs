@@ -98,7 +98,12 @@ public sealed class ConversationLogger : IDisposable
         Write(entry.ToString());
     }
 
-    public void LogFailure(Exception exception, string modelName, string? prompt, TimeSpan elapsed)
+    public void LogFailure(
+        Exception exception,
+        string modelName,
+        string? prompt,
+        TimeSpan elapsed,
+        string? partialResponse = null)
     {
         if (exception is null || string.IsNullOrEmpty(modelName))
         {
@@ -141,6 +146,8 @@ public sealed class ConversationLogger : IDisposable
             entry.AppendLine(prompt);
         }
 
+        AppendPartialResponse(entry, partialResponse);
+
         if (exception.InnerException is not null)
         {
             entry.AppendLine(CultureInfo.InvariantCulture, $"Inner Exception: {exception.InnerException.GetType().Name}: {exception.InnerException.Message}");
@@ -153,7 +160,7 @@ public sealed class ConversationLogger : IDisposable
         Write(entry.ToString());
     }
 
-    public void LogCancellation(string modelName, string? prompt, TimeSpan elapsed)
+    public void LogCancellation(string modelName, string? prompt, TimeSpan elapsed, string? partialResponse = null)
     {
         StringBuilder entry = new();
         entry.AppendLine(CultureInfo.InvariantCulture, $"[{Now()}] CANCELLED");
@@ -166,6 +173,7 @@ public sealed class ConversationLogger : IDisposable
             entry.AppendLine(prompt);
         }
 
+        AppendPartialResponse(entry, partialResponse);
         entry.AppendLine(Rule);
         entry.AppendLine();
         Write(entry.ToString());
@@ -259,6 +267,17 @@ public sealed class ConversationLogger : IDisposable
                 _disposed = true;
             }
         }
+    }
+
+    private static void AppendPartialResponse(StringBuilder entry, string? partialResponse)
+    {
+        if (string.IsNullOrEmpty(partialResponse))
+        {
+            return;
+        }
+
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Partial Response ({partialResponse.Length:N0} characters):");
+        entry.AppendLine(partialResponse);
     }
 
     private void WriteSessionHeader()

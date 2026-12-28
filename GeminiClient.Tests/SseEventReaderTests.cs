@@ -43,6 +43,20 @@ public sealed class SseEventReaderTests
     }
 
     [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData(": keep-alive", true)]
+    [InlineData("data:", true)]
+    [InlineData("event: message", true)]
+    [InlineData("id: 7", true)]
+    [InlineData("retry: 100", true)]
+    [InlineData("{", false)]
+    [InlineData("  \"id\": 7", false)]
+    [InlineData("<html>", false)]
+    public void IsField_TellsSseLinesFromOtherContent(string? line, bool expected) =>
+        Assert.Equal(expected, SseEventReader.IsField(line));
+
+    [Theory]
     [InlineData("[DONE]", true)]
     [InlineData("  [DONE]  ", true)]
     [InlineData("[done]", false)]

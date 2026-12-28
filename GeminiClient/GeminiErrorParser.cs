@@ -9,9 +9,26 @@ public static class GeminiErrorParser
 {
     public const string QuotaZeroMarker = "limit: 0";
 
-    public static GeminiApiException FromHttpResponse(HttpStatusCode statusCode, string? body, Exception? inner = null)
+    public static GeminiApiException FromHttpResponse(HttpStatusCode statusCode, string? body, Exception? inner = null) =>
+        Create(statusCode, TryParseErrorBody(body), inner, partialText: null);
+
+    public static GeminiApiException FromAnswer(GeminiErrorBody error, string? partialText)
     {
-        GeminiErrorBody? error = TryParseErrorBody(body);
+        ArgumentNullException.ThrowIfNull(error);
+
+        HttpStatusCode statusCode = error.Code is >= 400 and < 600
+            ? (HttpStatusCode)error.Code
+            : HttpStatusCode.InternalServerError;
+
+        return Create(statusCode, error, inner: null, partialText);
+    }
+
+    private static GeminiApiException Create(
+        HttpStatusCode statusCode,
+        GeminiErrorBody? error,
+        Exception? inner,
+        string? partialText)
+    {
         string apiStatus = error?.Status?.Trim() ?? string.Empty;
         string serverMessage = error?.Message?.Trim() ?? string.Empty;
         TimeSpan? retryAfter = ExtractRetryDelay(error);
@@ -34,7 +51,10 @@ public static class GeminiErrorParser
             retryAfter,
             transient,
             quotaZero,
-            inner);
+            inner)
+        {
+            PartialText = partialText
+        };
     }
 
     public static GeminiErrorKind MapKind(int statusCode) => statusCode switch
@@ -108,6 +128,11 @@ public static class GeminiErrorParser
         !string.IsNullOrEmpty(serverMessage)
         && serverMessage.Contains(QuotaZeroMarker, StringComparison.OrdinalIgnoreCase);
 
+    private static string DescribeWait(TimeSpan delay) =>
+        delay < TimeSpan.FromMinutes(1)
+            ? $"{Math.Ceiling(delay.TotalSeconds):0}s"
+            : Formatting.Duration(delay);
+
     private static string BuildUserMessage(
         GeminiErrorKind kind,
         int code,
@@ -117,7 +142,7 @@ public static class GeminiErrorParser
         bool quotaZero)
     {
         string retryHint = retryAfter is { } delay
-            ? $" You can retry in about {Math.Ceiling(delay.TotalSeconds):0} second(s)."
+            ? $" You can retry in about {DescribeWait(delay)}."
             : string.Empty;
 
         return kind switch
@@ -134,7 +159,9 @@ public static class GeminiErrorParser
             GeminiErrorKind.Unauthorized =>
                 $"Authentication failed (HTTP {code}). Check that your API key is valid and has access to this model.",
             GeminiErrorKind.NotFound =>
-                $"The requested model or endpoint was not found (HTTP {code}). Use the 'model' command to pick an available model.",
+                $"The requested model or endpoint was not found (HTTP {code})."
+                + (string.IsNullOrEmpty(serverMessage) ? string.Empty : $" {Formatting.Truncate(serverMessage, 300)}")
+                + " Use the 'model' command to pick an available model.",
             GeminiErrorKind.Timeout =>
                 $"The Gemini service reported a request timeout (HTTP {code}).{retryHint}",
             GeminiErrorKind.BadRequest =>

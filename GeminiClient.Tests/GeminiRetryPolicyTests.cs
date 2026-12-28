@@ -22,6 +22,17 @@ public sealed class GeminiRetryPolicyTests
     public void ComputeDelay_CapsExponentialGrowth() =>
         Assert.Equal(OneMinute, GeminiRetryPolicy.ComputeDelay(20, null, OneSecond, OneMinute, jitter: 0));
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(42d, true)]
+    [InlineData(60d, true)]
+    [InlineData(61d, false)]
+    [InlineData(63_863d, false)]
+    public void CanWaitFor_RejectsWaitsBeyondTheCeiling(double? suggestedSeconds, bool expected) =>
+        Assert.Equal(
+            expected,
+            GeminiRetryPolicy.CanWaitFor(suggestedSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, OneMinute));
+
     [Fact]
     public void ComputeDelay_AddsBoundedJitter()
     {

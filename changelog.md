@@ -18,7 +18,14 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
 - Releases for `linux-arm64`, `win-arm64`, `osx-arm64` and `osx-x64`.
 - Pasted lines are held as one prompt: Enter sends, more text extends it, `cancel` drops it, `exit`
   leaves without sending.
-- ADR-0015 (selectable environment context), ADR-0016 (CI signals) and ADR-0017 (pasted input).
+- Answers the model did not finish are reported with the reason, kept in the conversation and written to
+  the log. `GeminiErrorKind.Incomplete` and `GeminiApiException.PartialText` expose this to library users.
+- A running timer while waiting for a streamed answer, and the model in use shown above the prompt.
+- The diagnostics log records the duration of each attempt, the time to the first text, the finish
+  reason, thinking tokens, unreadable data and the server's error text with the API key removed.
+- Mock API scenarios `daily`, `cut`, `limit` and `error`.
+- ADR-0015 (selectable environment context), ADR-0016 (CI signals), ADR-0017 (pasted input), ADR-0018
+  (finished answers) and ADR-0019 (waiting and retrying).
 
 ### Changed
 - The machine name, user name, uptime and .NET runtime are no longer sent. The working directory and
@@ -30,8 +37,27 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
 - macOS runs in its own workflow, so a failed or queued macOS runner no longer fails or delays CI.
 - Releases run the tests first, build each platform independently and publish those that succeed.
 - The code-quality job uses the SDK's recommended rules and now fails when it finds something.
+- The default model is `gemini-3.8-flash`. Google has closed `gemini-2.5-flash` to new projects, and
+  `gemini-2.0-flash` in the offline list has been shut down. Existing config files are not touched.
+- `GenerateContentAsync` throws for an answer cut off at the output limit instead of returning the part
+  that arrived; the part is in `PartialText`.
+- A rate limit shows its wait as `17h 44m` rather than in seconds, and once rather than twice. "Not found"
+  errors include the server's explanation.
+- The mock API ends streams with a finish reason and token usage, like the real API, not `[DONE]`.
 
 ### Fixed
+- A streamed answer that was cut off, blocked or ended in an error was shown, logged and counted as a
+  success.
+- Only the first part of each streamed chunk was shown.
+- When the server asked for a longer wait than `MaxRetryDelayMilliseconds`, the app still sent every retry
+  early. A daily limit cost three minutes and four requests before it was reported.
+- Tokens per second included the wait for the first token. It is left out when an answer arrives in one
+  piece, where it means nothing.
+- Session duration started at the end of the first request.
+- Models newer than 3.5 were ranked below it, Gemini 4 came last among stable models, and video and
+  transcription models were offered as chat models.
+- CA2027: waiting for a request left a timer running after the request had finished.
+- The install script wrote a `StreamingEnabled` setting that does not exist.
 - Pasting several lines sent each one as a separate request.
 - Ctrl+C started the next queued line instead of returning to the prompt, and did nothing at all while
   a large paste was queued. It now always arrives, and cancelling discards queued input.

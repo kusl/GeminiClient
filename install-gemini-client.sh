@@ -117,8 +117,7 @@ else
     "GeminiSettings": {
         "ApiKey": "YOUR_GEMINI_API_KEY_HERE",
         "BaseUrl": "https://generativelanguage.googleapis.com/",
-        "DefaultModel": "gemini-2.5-flash",
-        "StreamingEnabled": true
+        "DefaultModel": "gemini-3.8-flash"
     }
 }
 EOF

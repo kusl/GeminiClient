@@ -25,6 +25,8 @@ public sealed class GeminiModelRankingTests
     [InlineData("gemini-2.5-flash-tts", true)]
     [InlineData("text-embedding-004", true)]
     [InlineData("gemini-robotics-er", true)]
+    [InlineData("gemini-3.5-transcribe", true)]
+    [InlineData("gemini-omni-1.2-flash", true)]
     [InlineData("gemini-2.5-flash", false)]
     [InlineData("gemma-3-27b-it", false)]
     public void IsSpecialised_FlagsNonTextModels(string id, bool expected) =>
@@ -61,6 +63,23 @@ public sealed class GeminiModelRankingTests
 
         Assert.Equal("gemini-2.5-flash", ordered[0].GetModelIdentifier());
         Assert.Equal("text-embedding-004", ordered[^1].GetModelIdentifier());
+    }
+
+    [Fact]
+    public void ForInteractiveChat_RanksNewerVersionsFirst()
+    {
+        string[] expected =
+        [
+            "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest",
+            "gemini-4-hydrogen", "gemini-2.5-pro", "gemma-4-31b-it", "gemini-3-flash-preview",
+            "gemini-omni-1.2-flash", "gemini-3.5-transcribe"
+        ];
+
+        Assert.Equal(
+            expected,
+            GeminiModelRanking.ForInteractiveChat(expected.Order(StringComparer.Ordinal).Select(id => Model(id)))
+                .Select(m => m.GetModelIdentifier()));
     }
 
     [Fact]
@@ -109,11 +128,17 @@ public sealed class GeminiModelRankingTests
     }
 
     [Theory]
-    [InlineData("gemini-3.5-pro", 55)]
+    [InlineData("gemini-4-hydrogen", 70)]
+    [InlineData("gemini-3.8-flash", 66)]
+    [InlineData("gemini-3.5-pro", 60)]
+    [InlineData("gemini-3-flash-preview", 50)]
     [InlineData("gemini-2.5-flash", 40)]
     [InlineData("gemini-2.0-flash", 30)]
     [InlineData("gemini-1.5-pro", 20)]
-    [InlineData("gemma-it", 0)]
+    [InlineData("gemini-2.5-computer-use-preview-10-2025", 40)]
+    [InlineData("gemini-exp-1206", 0)]
+    [InlineData("gemini-flash-latest", 0)]
+    [InlineData("gemma-4-31b-it", 0)]
     public void VersionScore_WeightsNewerFamiliesHigher(string id, int expected) =>
         Assert.Equal(expected, GeminiModelRanking.VersionScore(id));
 

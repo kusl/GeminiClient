@@ -95,6 +95,28 @@ public sealed class GeminiErrorParserTests
         Assert.Same(inner, error.InnerException);
     }
 
+    [Theory]
+    [InlineData("42s", "about 42s.")]
+    [InlineData("63863s", "about 17h 44m.")]
+    public void FromHttpResponse_DescribesTheWaitInReadableUnits(string delay, string expected)
+    {
+        string body = Responses.RateLimited.Replace("\"42s\"", $"\"{delay}\"", StringComparison.Ordinal);
+
+        Assert.Contains(expected, GeminiErrorParser.FromHttpResponse(HttpStatusCode.TooManyRequests, body).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(503, GeminiErrorKind.ServiceUnavailable)]
+    [InlineData(429, GeminiErrorKind.RateLimited)]
+    [InlineData(0, GeminiErrorKind.ServerError)]
+    public void FromAnswer_MapsTheCodeInTheBody(int code, GeminiErrorKind expected)
+    {
+        GeminiApiException error = GeminiErrorParser.FromAnswer(new GeminiErrorBody { Code = code }, "half");
+
+        Assert.Equal(expected, error.Kind);
+        Assert.Equal("half", error.PartialText);
+    }
+
     [Fact]
     public void FromHttpResponse_ExplainsNotFound()
     {
@@ -102,6 +124,7 @@ public sealed class GeminiErrorParserTests
 
         Assert.Equal(GeminiErrorKind.NotFound, error.Kind);
         Assert.Contains("not found", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Model not found.", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]

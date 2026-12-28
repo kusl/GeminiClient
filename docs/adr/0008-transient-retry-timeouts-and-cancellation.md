@@ -1,6 +1,6 @@
 # ADR-0008: Transient retry, timeouts, and cancellation
 
-- Status: Accepted
+- Status: Accepted, amended by ADR-0019
 - Date: 2026-07-11
 
 ## Context

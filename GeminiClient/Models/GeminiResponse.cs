@@ -12,6 +12,9 @@ public sealed class GeminiResponse
 
     [JsonPropertyName("usageMetadata")]
     public UsageMetadata? UsageMetadata { get; set; }
+
+    [JsonPropertyName("error")]
+    public GeminiErrorBody? Error { get; set; }
 }
 
 public sealed class Candidate
@@ -54,6 +57,9 @@ public sealed class UsageMetadata
 {
     [JsonPropertyName("promptTokenCount")]
     public int? PromptTokenCount { get; set; }
+
+    [JsonPropertyName("thoughtsTokenCount")]
+    public int? ThoughtsTokenCount { get; set; }
 
     [JsonPropertyName("candidatesTokenCount")]
     public int? CandidatesTokenCount { get; set; }

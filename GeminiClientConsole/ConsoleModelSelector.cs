@@ -7,7 +7,7 @@ namespace GeminiClientConsole;
 
 public sealed class ConsoleModelSelector
 {
-    public const string FallbackDefault = "gemini-2.5-flash";
+    public const string FallbackDefault = "gemini-3.8-flash";
 
     private static readonly TimeSpan s_selectionTimeout = TimeSpan.FromMinutes(5);
 
@@ -116,9 +116,9 @@ public sealed class ConsoleModelSelector
 
     public static IReadOnlyList<GeminiModel> FallbackModels() =>
     [
-        new GeminiModel { Name = "models/gemini-2.5-flash", DisplayName = "Gemini 2.5 Flash", Description = "Fast and efficient (fallback)" },
-        new GeminiModel { Name = "models/gemini-2.5-pro", DisplayName = "Gemini 2.5 Pro", Description = "High capability (fallback)" },
-        new GeminiModel { Name = "models/gemini-2.0-flash", DisplayName = "Gemini 2.0 Flash", Description = "Balanced performance (fallback)" }
+        new GeminiModel { Name = "models/gemini-3.8-flash", DisplayName = "Gemini 3.8 Flash", Description = "Balanced performance (fallback)" },
+        new GeminiModel { Name = "models/gemini-3.5-flash-lite", DisplayName = "Gemini 3.5 Flash-Lite", Description = "Fast and efficient (fallback)" },
+        new GeminiModel { Name = "models/gemini-4-hydrogen", DisplayName = "Gemini 4 Hydrogen", Description = "Deeper reasoning, slower (fallback)" }
     ];
 
     private async Task LoadModelsAsync(CancellationToken cancellationToken)
@@ -128,15 +128,20 @@ public sealed class ConsoleModelSelector
             return;
         }
 
-        using CancellationTokenSource spinnerCts = new();
-        Task spinner = Spinner.RunAsync("Fetching available models…", spinnerCts.Token);
+        List<GeminiModel> models;
+        await using (Spinner.Start("Fetching available models…"))
+        {
+            models = await FetchModelsAsync(cancellationToken);
+        }
 
-        List<GeminiModel> models = [];
+        _cachedModels = GeminiModelRanking.ForInteractiveChat(models.Count > 0 ? models : FallbackModels());
+    }
+
+    private async Task<List<GeminiModel>> FetchModelsAsync(CancellationToken cancellationToken)
+    {
         try
         {
-            IReadOnlyList<GeminiModel> fetched =
-                await _modelService.GetModelsByCapabilityAsync(ModelCapability.TextGeneration, cancellationToken);
-            models = [.. fetched];
+            return [.. await _modelService.GetModelsByCapabilityAsync(ModelCapability.TextGeneration, cancellationToken)];
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -146,17 +151,8 @@ public sealed class ConsoleModelSelector
         {
             _logger.LogWarning(ex, "Could not fetch models from the API; using fallback list");
         }
-        finally
-        {
-            await Spinner.StopAsync(spinnerCts, spinner);
-        }
 
-        if (models.Count == 0)
-        {
-            models = [.. FallbackModels()];
-        }
-
-        _cachedModels = GeminiModelRanking.ForInteractiveChat(models);
+        return [];
     }
 
     private async Task<string?> ReadSelectionAsync(CancellationToken cancellationToken)

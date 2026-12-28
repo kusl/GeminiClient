@@ -5,6 +5,9 @@ public static class GeminiRetryPolicy
     public const int MaxExponent = 16;
     public const double MaxJitterFraction = 0.5;
 
+    public static bool CanWaitFor(TimeSpan? serverSuggested, TimeSpan maxDelay) =>
+        serverSuggested is not { } suggested || suggested <= maxDelay;
+
     public static TimeSpan ComputeDelay(
         int attempt,
         TimeSpan? serverSuggested,

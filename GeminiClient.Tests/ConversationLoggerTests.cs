@@ -149,6 +149,7 @@ public sealed class ConversationLoggerTests
         Assert.Contains("Message: boom", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Kind:", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Original Prompt:", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Partial Response", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -157,12 +158,13 @@ public sealed class ConversationLoggerTests
         using TempDirectory temp = new();
         using ConversationLogger logger = new(temp.Path);
 
-        logger.LogCancellation("gemini-2.5-flash", "abandoned prompt", TimeSpan.FromMilliseconds(750));
+        logger.LogCancellation("gemini-2.5-flash", "abandoned prompt", TimeSpan.FromMilliseconds(750), "half an answer");
         string text = ReadAll(logger.GetLogFilePath());
 
         Assert.Contains("] CANCELLED", text, StringComparison.Ordinal);
         Assert.Contains("Elapsed Before Cancel: 750ms", text, StringComparison.Ordinal);
         Assert.Contains("abandoned prompt", text, StringComparison.Ordinal);
+        Assert.Contains("half an answer", text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1,55 +1,56 @@
 using System.Diagnostics;
 using System.Globalization;
+using GeminiClient;
 
 namespace GeminiClientConsole;
 
-internal static class Spinner
+public sealed class Spinner : IAsyncDisposable
 {
+    private static readonly TimeSpan s_frameInterval = TimeSpan.FromMilliseconds(100);
     private static readonly string[] s_frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-    public static async Task RunAsync(string label, CancellationToken cancellationToken, bool showElapsed = false)
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _drawing;
+    private bool _stopped;
+
+    private Spinner(string label, bool showElapsed) =>
+        _drawing = ConsoleSafe.CanStyle ? DrawAsync(label, showElapsed, _stop.Token) : Task.CompletedTask;
+
+    public static Spinner Start(string label, bool showElapsed = false) => new(label, showElapsed);
+
+    public static string Render(int frame, string label, TimeSpan? elapsed, int width)
     {
-        if (Console.IsOutputRedirected)
+        string suffix = elapsed is { } time
+            ? string.Create(CultureInfo.InvariantCulture, $" [{(int)time.TotalMinutes:D2}:{time:ss\\.f}]")
+            : string.Empty;
+
+        int room = Math.Max(0, width - suffix.Length - 4);
+        return $"{s_frames[frame % s_frames.Length]} {Formatting.Truncate(label, room)}{suffix}";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_stopped)
         {
             return;
         }
 
-        int index = 0;
-        Stopwatch timer = Stopwatch.StartNew();
-
-        try
-        {
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                string suffix = showElapsed
-                    ? string.Create(CultureInfo.InvariantCulture, $" [{timer.Elapsed:mm\\:ss\\.f}]")
-                    : string.Empty;
-
-                ConsoleSafe.SetColor(ConsoleColor.DarkCyan);
-                Console.Write($"\r{s_frames[index]} {label}{suffix}");
-                ConsoleSafe.ResetColor();
-
-                index = (index + 1) % s_frames.Length;
-                await Task.Delay(100, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
+        _stopped = true;
+        await _stop.CancelAsync().ConfigureAwait(false);
+        await _drawing.ConfigureAwait(false);
+        _stop.Dispose();
+        ConsoleSafe.ClearLine();
     }
 
-    public static async Task StopAsync(CancellationTokenSource source, Task spinner)
+    private static async Task DrawAsync(string label, bool showElapsed, CancellationToken cancellationToken)
     {
-        await source.CancelAsync().ConfigureAwait(false);
+        long started = Stopwatch.GetTimestamp();
 
-        try
+        for (int frame = 0; !cancellationToken.IsCancellationRequested; frame++)
         {
-            await spinner.ConfigureAwait(false);
+            TimeSpan? elapsed = showElapsed ? Stopwatch.GetElapsedTime(started) : null;
+            ConsoleSafe.WriteColored($"\r{Render(frame, label, elapsed, ConsoleSafe.Width)}", ConsoleColor.DarkCyan);
+            await Task.Delay(s_frameInterval, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
-        catch (OperationCanceledException)
-        {
-        }
-
-        ConsoleSafe.ClearLine();
     }
 }

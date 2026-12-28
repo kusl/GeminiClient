@@ -25,7 +25,7 @@ public static class Program
         Console.WriteLine("=================================================");
         Console.WriteLine("   ♊ GEMINI MOCK API RUNNING");
         Console.WriteLine($"   📡 Listening on: {ListenUrl}");
-        Console.WriteLine("   🧪 Prompts: 'chunks,delayMs,words' or 'simulate:429|quota|503|500|400|404|block'");
+        Console.WriteLine("   🧪 Prompts: 'chunks,delayMs,words' or 'simulate:429|daily|quota|503|500|400|404|block|cut|limit|error'");
         Console.ResetColor();
 
         app.Run(ListenUrl);

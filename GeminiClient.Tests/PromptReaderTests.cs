@@ -137,6 +137,20 @@ public sealed class PromptReaderTests
     }
 
     [Fact]
+    public async Task BufferWhileAsync_SurfacesFailuresThatHappenWhileItWaits()
+    {
+        PromptReader reader = Create(ScriptedConsoleInput.Script());
+        TaskCompletionSource work = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task buffering = reader.BufferWhileAsync(work.Task);
+        await Task.Delay(120, TestContext.Current.CancellationToken);
+        Assert.False(buffering.IsCompleted);
+        work.SetException(new InvalidOperationException("boom"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => buffering.WaitAsync(s_limit, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task DiscardWaitingAsync_DropsBufferedAndWaitingInput()
     {
         ScriptedConsoleInput input = ScriptedConsoleInput.Script("fresh\n");

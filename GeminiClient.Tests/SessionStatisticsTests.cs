@@ -38,7 +38,6 @@ public sealed class SessionStatisticsTests
         Assert.Null(stats.SlowestSuccessTime);
         Assert.Null(stats.AverageFailureTime);
         Assert.Null(stats.AverageTimeToFirstToken);
-        Assert.Equal(TimeSpan.Zero, stats.SessionDuration);
         Assert.Empty(stats.FailureCategories);
         Assert.Empty(stats.ModelUsage);
     }
@@ -146,11 +145,28 @@ public sealed class SessionStatisticsTests
     }
 
     [Fact]
-    public void SessionDuration_GrowsFromFirstRecord()
+    public void SessionDuration_CountsFromTheStartOfTheSession()
     {
-        SessionStatistics stats = new();
+        SessionStatistics stats = new(DateTimeOffset.Now.AddMinutes(-5));
         stats.Record(Record(RequestOutcome.Success));
 
-        Assert.True(stats.SessionDuration >= TimeSpan.Zero);
+        Assert.InRange(stats.SessionDuration, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(6));
     }
+
+    [Fact]
+    public void TokensPerSecond_LeavesTheWaitForTheFirstTokenOut()
+    {
+        RequestRecord record = Record(RequestOutcome.Success, seconds: 626, firstToken: 624, responseLength: 1_565);
+
+        Assert.Equal(TimeSpan.FromSeconds(2), record.WritingTime);
+        Assert.Equal(195.5d, record.TokensPerSecond!.Value, 3);
+    }
+
+    [Fact]
+    public void TokensPerSecond_IsUnknownWhenTheAnswerArrivesAtOnce() =>
+        Assert.Null(Record(RequestOutcome.Success, seconds: 171.01, firstToken: 171, responseLength: 724).TokensPerSecond);
+
+    [Fact]
+    public void TokensPerSecond_UsesTheWholeTimeWithoutStreaming() =>
+        Assert.Equal(25d, Record(RequestOutcome.Success, seconds: 4, responseLength: 400).TokensPerSecond!.Value, 3);
 }

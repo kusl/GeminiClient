@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using GeminiClient;
 using GeminiClient.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -175,13 +176,17 @@ public sealed class GeminiApiClientTests
     }
 
     [Fact]
-    public async Task GenerateContent_AcceptsMaxTokensFinishReason()
+    public async Task GenerateContent_ReportsACutOffAnswerWithItsText()
     {
         using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.OK, Responses.Text("partial", "MAX_TOKENS"));
         using HttpClient http = Http(handler);
         GeminiApiClient client = Create(http);
 
-        Assert.Equal("partial", await client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
+        GeminiApiException error = await Assert.ThrowsAsync<GeminiApiException>(
+            () => client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
+
+        Assert.Equal(GeminiErrorKind.Incomplete, error.Kind);
+        Assert.Equal("partial", error.PartialText);
     }
 
     [Fact]
@@ -201,7 +206,7 @@ public sealed class GeminiApiClientTests
     public async Task GenerateContent_RetriesTransientFailureThenSucceeds()
     {
         using StubHttpMessageHandler handler = StubHttpMessageHandler.Sequence(
-            () => StubHttpMessageHandler.Json(HttpStatusCode.TooManyRequests, Responses.RateLimited),
+            () => StubHttpMessageHandler.Json(HttpStatusCode.InternalServerError, Responses.Overloaded),
             () => StubHttpMessageHandler.Json(HttpStatusCode.ServiceUnavailable, Responses.Overloaded),
             () => StubHttpMessageHandler.Json(HttpStatusCode.OK, Responses.Text("recovered")));
 
@@ -217,17 +222,31 @@ public sealed class GeminiApiClientTests
     [Fact]
     public async Task GenerateContent_StopsAfterMaxRetries()
     {
-        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.TooManyRequests, Responses.RateLimited);
+        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.ServiceUnavailable, Responses.Overloaded);
         using HttpClient http = Http(handler);
         GeminiApiClient client = Create(http, o => o.MaxRetries = 2);
 
         GeminiApiException error = await Assert.ThrowsAsync<GeminiApiException>(
             () => client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
 
-        Assert.Equal(GeminiErrorKind.RateLimited, error.Kind);
+        Assert.Equal(GeminiErrorKind.ServiceUnavailable, error.Kind);
         Assert.True(error.IsTransient);
-        Assert.Equal(TimeSpan.FromSeconds(42), error.RetryAfter!.Value);
         Assert.Equal(3, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task GenerateContent_DoesNotRetryBeforeTheServerAllowsIt()
+    {
+        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.TooManyRequests, Responses.RateLimited);
+        using HttpClient http = Http(handler);
+        GeminiApiClient client = Create(http, o => o.MaxRetryDelayMilliseconds = 41_000);
+
+        GeminiApiException error = await Assert.ThrowsAsync<GeminiApiException>(
+            () => client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken));
+
+        Assert.Equal(GeminiErrorKind.RateLimited, error.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(42), error.RetryAfter!.Value);
+        Assert.Equal(1, handler.CallCount);
     }
 
     [Fact]
@@ -356,34 +375,170 @@ public sealed class GeminiApiClientTests
             () => client.GenerateContentAsync(Model, prompt, TestContext.Current.CancellationToken));
     }
 
+    private static async Task<(List<string> Chunks, GeminiApiException? Error)> ReadAsync(
+        HttpMessageHandler handler,
+        ILogger<GeminiApiClient>? logger = null)
+    {
+        using HttpClient http = Http(handler);
+        GeminiApiClient client = Create(http, logger: logger);
+        List<string> chunks = [];
+
+        try
+        {
+            await foreach (string chunk in client.StreamGenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken))
+            {
+                chunks.Add(chunk);
+            }
+
+            return (chunks, null);
+        }
+        catch (GeminiApiException ex)
+        {
+            return (chunks, ex);
+        }
+    }
+
+    private static async Task<(List<string> Chunks, GeminiApiException? Error)> ReadAsync(string body, ILogger<GeminiApiClient>? logger = null)
+    {
+        using StubHttpMessageHandler handler = new((_, _, _) => Task.FromResult(StubHttpMessageHandler.Sse(body)));
+        return await ReadAsync(handler, logger);
+    }
+
     [Fact]
     public async Task Stream_YieldsChunksAndIgnoresNoise()
     {
-        const string body = """
+        (List<string> chunks, GeminiApiException? error) = await ReadAsync($"""
             : keep-alive
+            event: message
+            id: 1
+            retry: 5
 
-            data: {"candidates":[{"content":{"parts":[{"text":"Hello "}]}}]}
+            data: {Responses.Chunk("Hello ")}
 
-            data: not-json
+            data: {Responses.Chunk("world", "STOP")}
 
-            data: {"candidates":[{"content":{"parts":[{"text":"world"}]}}]}
+            """);
+
+        Assert.Equal(["Hello ", "world"], chunks);
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public async Task Stream_StopsAtTheDoneMarker()
+    {
+        (List<string> chunks, GeminiApiException? error) = await ReadAsync($"""
+            data: {Responses.Chunk("kept")}
 
             data: [DONE]
 
-            data: {"candidates":[{"content":{"parts":[{"text":"ignored"}]}}]}
-            """;
+            data: {Responses.Chunk("ignored")}
+            """);
 
-        using StubHttpMessageHandler handler = new((_, _, _) => Task.FromResult(StubHttpMessageHandler.Sse(body)));
-        using HttpClient http = Http(handler);
-        GeminiApiClient client = Create(http);
+        Assert.Equal("kept", Assert.Single(chunks));
+        Assert.Null(error);
+    }
 
-        List<string> chunks = [];
-        await foreach (string chunk in client.StreamGenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken))
+    [Theory]
+    [InlineData(null)]
+    [InlineData("MAX_TOKENS")]
+    [InlineData("SAFETY")]
+    public async Task Stream_ReportsAnUnfinishedAnswerAfterItsText(string? finishReason)
+    {
+        (List<string> chunks, GeminiApiException? error) = await ReadAsync(
+            $"data: {Responses.Chunk("A 1")}\n\ndata: {Responses.Chunk(string.Empty, finishReason)}\n\n");
+
+        Assert.Equal("A 1", Assert.Single(chunks));
+        Assert.Equal(GeminiErrorKind.Incomplete, error!.Kind);
+        Assert.Equal("A 1", error.PartialText);
+    }
+
+    [Theory]
+    [InlineData("data: ")]
+    [InlineData("")]
+    public async Task Stream_ReportsAnErrorSentAfterTheAnswerStarted(string prefix)
+    {
+        (List<string> chunks, GeminiApiException? error) = await ReadAsync(
+            $"data: {Responses.Chunk("half")}\n\n{prefix}{Responses.Overloaded}");
+
+        Assert.Equal("half", Assert.Single(chunks));
+        Assert.Equal(GeminiErrorKind.ServiceUnavailable, error!.Kind);
+        Assert.Equal("half", error.PartialText);
+    }
+
+    [Fact]
+    public async Task Stream_ReadsAnErrorSpreadOverSeveralLines()
+    {
+        (_, GeminiApiException? error) = await ReadAsync(Responses.RateLimited.Replace(",", ",\n  ", StringComparison.Ordinal));
+
+        Assert.Equal(GeminiErrorKind.RateLimited, error!.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(42), error.RetryAfter);
+    }
+
+    [Theory]
+    [InlineData("data: ")]
+    [InlineData("")]
+    public async Task Stream_ReportsABlockedPrompt(string prefix)
+    {
+        (List<string> chunks, GeminiApiException? error) = await ReadAsync(prefix + Responses.BlockedPrompt);
+
+        Assert.Empty(chunks);
+        Assert.Equal(GeminiErrorKind.ContentBlocked, error!.Kind);
+    }
+
+    [Fact]
+    public async Task Stream_ReportsUnreadableDataAndLogsIt()
+    {
+        ListLogger<GeminiApiClient> logger = new();
+
+        (List<string> chunks, GeminiApiException? error) = await ReadAsync(
+            $"data: not-json\n\ndata: {Responses.Chunk("rest", "STOP")}\n\n",
+            logger);
+
+        Assert.Equal("rest", Assert.Single(chunks));
+        Assert.Equal(GeminiErrorKind.Incomplete, error!.Kind);
+        Assert.Contains(logger.Lines, line => line.Contains("not-json", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, GeminiErrorKind.Network)]
+    [InlineData("STOP", null)]
+    public async Task Stream_KeepsTheTextWhenTheConnectionDrops(string? finishReason, GeminiErrorKind? expected)
+    {
+        using StubHttpMessageHandler handler = new((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
-            chunks.Add(chunk);
-        }
+            Content = new StreamContent(new DroppingStream($"data: {Responses.Chunk("half", finishReason)}\n\n"))
+        }));
 
-        Assert.Equal(new[] { "Hello ", "world" }, chunks);
+        (List<string> chunks, GeminiApiException? error) = await ReadAsync(handler);
+
+        Assert.Equal("half", Assert.Single(chunks));
+        Assert.Equal(expected, error?.Kind);
+    }
+
+    [Fact]
+    public async Task Stream_LogsHowTheAnswerEnded()
+    {
+        ListLogger<GeminiApiClient> logger = new();
+
+        await ReadAsync($"data: {Responses.Text("done", "MAX_TOKENS")}\n\n", logger);
+
+        Assert.Contains(logger.Lines, line => line.Contains("First text from gemini-2.5-flash", StringComparison.Ordinal));
+        Assert.Contains(logger.Lines, line => line.Contains("finish reason MAX_TOKENS, 1 chunk(s), 4 character(s)", StringComparison.Ordinal));
+        Assert.Contains(logger.Lines, line => line.Contains("thinking 5", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Failures_AreLoggedWithTheServerMessageButNotTheKey()
+    {
+        ListLogger<GeminiApiClient> logger = new();
+        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(
+            HttpStatusCode.Forbidden,
+            """{"error":{"code":403,"message":"Consumer 'api_key:test-key' has been suspended.","status":"PERMISSION_DENIED"}}""");
+
+        await ReadAsync(handler, logger);
+
+        Assert.Contains(logger.Lines, line => line.Contains("has been suspended", StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Lines, line => line.Contains("test-key", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -432,7 +587,8 @@ public sealed class GeminiApiClientTests
     private static GeminiApiClient Create(
         HttpClient http,
         Action<GeminiApiOptions>? configure = null,
-        IEnvironmentContextService? context = null)
+        IEnvironmentContextService? context = null,
+        ILogger<GeminiApiClient>? logger = null)
     {
         GeminiApiOptions options = new()
         {
@@ -449,7 +605,7 @@ public sealed class GeminiApiClientTests
         return new GeminiApiClient(
             http,
             Options.Create(options),
-            NullLogger<GeminiApiClient>.Instance,
+            logger ?? NullLogger<GeminiApiClient>.Instance,
             context ?? new FixedEnvironmentContext());
     }
 }

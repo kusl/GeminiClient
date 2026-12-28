@@ -24,4 +24,7 @@ public sealed class Part
 {
     [JsonPropertyName("text")]
     public string Text { get; set; } = string.Empty;
+
+    [JsonPropertyName("thought")]
+    public bool? Thought { get; set; }
 }

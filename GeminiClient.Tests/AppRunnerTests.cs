@@ -48,6 +48,13 @@ public sealed class AppRunnerTests : IDisposable
         return _client.Prompts;
     }
 
+    private string ReadLog()
+    {
+        using FileStream stream = new(_conversationLogger.GetLogFilePath(), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using StreamReader reader = new(stream);
+        return reader.ReadToEnd();
+    }
+
     private static Task RunAsync(AppRunner runner) =>
         runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
@@ -116,6 +123,33 @@ public sealed class AppRunnerTests : IDisposable
 
         Assert.Equal(["slow"], _client.Prompts);
         Assert.Equal([true, true, false], keptAlive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IncompleteAnswer_StaysInTheConversationAndTheLog(bool streaming)
+    {
+        _client.FailureAfterAnswer = new GeminiApiException("cut off", GeminiErrorKind.Incomplete) { PartialText = "answer" };
+
+        await RunAsync([.. streaming ? Array.Empty<string>() : ["stream\n"], "first\n", "continue\n"]);
+
+        Assert.Equal([1, 3], _client.HistoryLengths);
+        string log = ReadLog();
+        Assert.Contains("Kind: Incomplete", log, StringComparison.Ordinal);
+        Assert.Contains("Partial Response (6 characters):", log, StringComparison.Ordinal);
+        Assert.Contains("- Incomplete: 2", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("] RESPONSE", log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FailureWithoutText_LeavesNothingInTheConversation()
+    {
+        _client.BeforeAnswer = (_, _) => throw new GeminiApiException("busy", GeminiErrorKind.ServiceUnavailable);
+
+        await RunAsync("first\n", "second\n");
+
+        Assert.Equal([1, 1], _client.HistoryLengths);
     }
 
     [Fact]

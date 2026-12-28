@@ -32,6 +32,14 @@ Content-Type: application/json
   "contents": [ { "role": "user", "parts": [ { "text": "simulate:429" } ] } ]
 }
 
+### Simulate a daily limit that asks for a 17-hour wait
+POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
+Content-Type: application/json
+
+{
+  "contents": [ { "role": "user", "parts": [ { "text": "simulate:daily" } ] } ]
+}
+
 ### Simulate a free-tier quota of zero
 POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:generateContent
 Content-Type: application/json
@@ -54,6 +62,30 @@ Content-Type: application/json
 
 {
   "contents": [ { "role": "user", "parts": [ { "text": "simulate:block" } ] } ]
+}
+
+### Stream an answer that stops without a finish reason
+POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:streamGenerateContent?alt=sse
+Content-Type: application/json
+
+{
+  "contents": [ { "role": "user", "parts": [ { "text": "simulate:cut" } ] } ]
+}
+
+### Stream an answer that reaches the output limit
+POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:streamGenerateContent?alt=sse
+Content-Type: application/json
+
+{
+  "contents": [ { "role": "user", "parts": [ { "text": "simulate:limit" } ] } ]
+}
+
+### Stream an answer that ends in a 503 error
+POST {{GeminiMockApi_HostAddress}}/v1beta/models/gemini-mock-turbo:streamGenerateContent?alt=sse
+Content-Type: application/json
+
+{
+  "contents": [ { "role": "user", "parts": [ { "text": "simulate:error" } ] } ]
 }
 
 ###

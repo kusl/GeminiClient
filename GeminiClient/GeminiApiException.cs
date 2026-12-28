@@ -15,7 +15,8 @@ public enum GeminiErrorKind
     ServiceUnavailable,
     ServerError,
     InvalidResponse,
-    ContentBlocked
+    ContentBlocked,
+    Incomplete
 }
 
 public class GeminiApiException : Exception
@@ -31,6 +32,8 @@ public class GeminiApiException : Exception
     public bool IsTransient { get; }
 
     public bool IsQuotaZero { get; }
+
+    public string? PartialText { get; init; }
 
     public GeminiApiException(string message)
         : base(message) => Kind = GeminiErrorKind.Unknown;

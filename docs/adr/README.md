@@ -19,7 +19,7 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather 
 | [0005](0005-configuration-resolution-for-a-global-cli-tool.md) | Configuration resolution for a global CLI tool | Accepted |
 | [0006](0006-logging-to-file-console-reserved-for-ui.md) | Logging to a file; console reserved for the UI | Accepted |
 | [0007](0007-typed-api-errors-and-user-messaging.md) | Typed API errors and user-facing messaging | Accepted |
-| [0008](0008-transient-retry-timeouts-and-cancellation.md) | Transient retry, timeouts, and cancellation | Accepted |
+| [0008](0008-transient-retry-timeouts-and-cancellation.md) | Transient retry, timeouts, and cancellation | Accepted, amended by ADR-0019 |
 | [0009](0009-environment-context-grounding.md) | Environment-context grounding of the model | Superseded by ADR-0015 |
 | [0010](0010-model-ranking-and-session-telemetry.md) | Model ranking and session telemetry | Accepted |
 | [0011](0011-cross-platform-data-locations-no-root.md) | Cross-platform data locations, no root required | Accepted |
@@ -29,3 +29,5 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather 
 | [0015](0015-selectable-environment-context.md) | Selectable, inspectable environment context | Accepted |
 | [0016](0016-ci-signals-that-mean-something.md) | CI signals that mean something | Accepted |
 | [0017](0017-pasted-input-is-one-prompt.md) | Pasted input is one prompt, and Ctrl+C always arrives | Accepted |
+| [0018](0018-an-answer-is-finished-when-the-model-says-so.md) | An answer is finished when the model says so | Accepted |
+| [0019](0019-show-the-wait-and-retry-only-when-it-can-help.md) | Show the wait, and retry only when it can help | Accepted |

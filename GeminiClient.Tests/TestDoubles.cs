@@ -5,6 +5,7 @@ using System.Text;
 using GeminiClient;
 using GeminiClient.Models;
 using GeminiClientConsole;
+using Microsoft.Extensions.Logging;
 
 namespace GeminiClient.Tests;
 
@@ -102,6 +103,10 @@ internal sealed class StubGeminiApiClient : IGeminiApiClient
 {
     public List<string> Prompts { get; } = [];
 
+    public List<int> HistoryLengths { get; } = [];
+
+    public Exception? FailureAfterAnswer { get; set; }
+
     public Func<string, CancellationToken, Task> BeforeAnswer { get; set; } = (_, _) => Task.CompletedTask;
 
     public Task<string?> GenerateContentAsync(string modelName, string prompt, CancellationToken cancellationToken = default) =>
@@ -113,7 +118,7 @@ internal sealed class StubGeminiApiClient : IGeminiApiClient
     public async Task<string?> GenerateContentAsync(string modelName, List<Content> history, CancellationToken cancellationToken = default)
     {
         await RecordAsync(history, cancellationToken);
-        return "answer";
+        return FailureAfterAnswer is null ? "answer" : throw FailureAfterAnswer;
     }
 
     public async IAsyncEnumerable<string> StreamGenerateContentAsync(
@@ -123,12 +128,18 @@ internal sealed class StubGeminiApiClient : IGeminiApiClient
     {
         await RecordAsync(history, cancellationToken);
         yield return "answer";
+
+        if (FailureAfterAnswer is not null)
+        {
+            throw FailureAfterAnswer;
+        }
     }
 
     private Task RecordAsync(List<Content> history, CancellationToken cancellationToken)
     {
         string prompt = history[^1].Parts[0].Text!;
         Prompts.Add(prompt);
+        HistoryLengths.Add(history.Count);
         return BeforeAnswer(prompt, cancellationToken);
     }
 }
@@ -213,6 +224,32 @@ internal sealed class ScriptedConsoleInput : IConsoleInput
     public void Echo(string text) => _echoed.Append(text);
 }
 
+internal sealed class ListLogger<T> : ILogger<T>
+{
+    public List<string> Lines { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        LogLevel logLevel,
+        EventId eventId,
+        TState state,
+        Exception? exception,
+        Func<TState, Exception?, string> formatter) =>
+        Lines.Add(formatter(state, exception));
+}
+
+internal sealed class DroppingStream(string content) : MemoryStream(Encoding.UTF8.GetBytes(content))
+{
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        int read = await base.ReadAsync(buffer, cancellationToken);
+        return read > 0 ? read : throw new HttpIOException(HttpRequestError.ResponseEnded);
+    }
+}
+
 internal sealed class QuietConsole : IDisposable
 {
     public const string Collection = "Console output";
@@ -274,8 +311,13 @@ internal static class Responses
 
     public static string Text(string text, string finishReason = "STOP") =>
         $$$"""
-        {"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"finishReason":"{{{finishReason}}}","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":20,"totalTokenCount":30}}
+        {"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"finishReason":"{{{finishReason}}}","index":0}],"usageMetadata":{"promptTokenCount":10,"thoughtsTokenCount":5,"candidatesTokenCount":20,"totalTokenCount":35}}
         """;
+
+    public static string Chunk(string text, string? finishReason = null) =>
+        finishReason is null
+            ? $$$"""{"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"index":0}]}"""
+            : $$$"""{"candidates":[{"content":{"role":"model","parts":[{"text":"{{{text}}}"}]},"finishReason":"{{{finishReason}}}","index":0}]}""";
 
     public static string Withheld(string finishReason) =>
         $$$"""{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"{{{finishReason}}}","index":0}]}""";

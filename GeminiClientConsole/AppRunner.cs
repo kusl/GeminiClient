@@ -9,7 +9,7 @@ namespace GeminiClientConsole;
 
 public sealed class AppRunner : IDisposable
 {
-    public const string DefaultModel = "gemini-2.5-flash";
+    private const string WaitingLabel = "Waiting for the model… (Ctrl+C cancels)";
 
     private readonly IGeminiApiClient _geminiClient;
     private readonly IEnvironmentContextService _contextService;
@@ -25,7 +25,7 @@ public sealed class AppRunner : IDisposable
     private volatile CancellationTokenSource? _requestCts;
     private bool _streamingEnabled = true;
     private bool _disposed;
-    private string _selectedModel = DefaultModel;
+    private string _selectedModel = ConsoleModelSelector.FallbackDefault;
 
     public AppRunner(
         IGeminiApiClient geminiClient,
@@ -321,240 +321,175 @@ public sealed class AppRunner : IDisposable
     private async Task ProcessStreamingAsync(string prompt, CancellationToken cancellationToken)
     {
         _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: true);
+        ConsoleSafe.WriteLineColored("\n╭─── Streaming Response ───╮", ConsoleColor.Cyan);
 
         Stopwatch timer = Stopwatch.StartNew();
         StringBuilder buffer = new();
         TimeSpan? timeToFirstToken = null;
-        bool anyChunk = false;
+        Exception? failure = null;
 
-        ConsoleSafe.WriteLineColored("\nWaiting for the model… (Ctrl+C cancels)", ConsoleColor.DarkGray);
-        ConsoleSafe.WriteLineColored("╭─── Streaming Response ───╮", ConsoleColor.Cyan);
-
-        try
+        await using (Spinner spinner = Spinner.Start(WaitingLabel, showElapsed: true))
         {
-            await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, cancellationToken))
+            try
             {
-                if (!anyChunk)
+                await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, cancellationToken))
                 {
-                    anyChunk = true;
-                    timeToFirstToken = timer.Elapsed;
-                    ConsoleSafe.WriteLineColored($"⚡ First token in {Formatting.Elapsed(timeToFirstToken.Value)}", ConsoleColor.DarkGreen);
+                    if (timeToFirstToken is null)
+                    {
+                        timeToFirstToken = timer.Elapsed;
+                        await spinner.DisposeAsync();
+                        ConsoleSafe.WriteLineColored($"⚡ First token in {Formatting.Elapsed(timeToFirstToken.Value)}", ConsoleColor.DarkGreen);
+                    }
+
+                    Console.Write(chunk);
+                    buffer.Append(chunk);
                 }
-
-                Console.Write(chunk);
-                buffer.Append(chunk);
             }
-
-            timer.Stop();
-            EndStreamFrame();
-
-            string complete = buffer.ToString();
-            if (!anyChunk || complete.Length == 0)
+            catch (Exception ex)
             {
-                RollbackLastUserTurn();
-                RecordEmpty(prompt, timer.Elapsed, streaming: true);
-                return;
+                failure = ex;
             }
+        }
 
-            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = complete }] });
-            _conversationLogger.LogResponse(complete, timer.Elapsed, _selectedModel, timeToFirstToken, streaming: true);
+        timer.Stop();
+        Console.WriteLine();
+        ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
 
-            RequestRecord record = new()
-            {
-                Model = _selectedModel,
-                Streaming = true,
-                Outcome = RequestOutcome.Success,
-                Elapsed = timer.Elapsed,
-                TimeToFirstToken = timeToFirstToken,
-                PromptLength = prompt.Length,
-                ResponseLength = complete.Length
-            };
-
-            _stats.Record(record);
-            DisplayMetrics("Streaming Performance", record, complete);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            timer.Stop();
-            EndStreamFrame();
-            HandleCancellation(prompt, timer.Elapsed, buffer, timeToFirstToken, streaming: true, anyChunk);
-        }
-        catch (GeminiApiException ex)
-        {
-            timer.Stop();
-            EndStreamFrame();
-            HandleApiFailure(ex, prompt, timer.Elapsed, streaming: true);
-        }
-        catch (Exception ex)
-        {
-            timer.Stop();
-            EndStreamFrame();
-            HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: true);
-        }
+        Complete(prompt, buffer.ToString(), timer.Elapsed, timeToFirstToken, streaming: true, failure, cancellationToken);
     }
 
     private async Task ProcessStandardAsync(string prompt, CancellationToken cancellationToken)
     {
         _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: false);
 
-        using CancellationTokenSource spinnerCts = new();
-        Task spinner = Spinner.RunAsync("Generating… (Ctrl+C cancels)", spinnerCts.Token, showElapsed: true);
         Stopwatch timer = Stopwatch.StartNew();
+        string? answer = null;
+        Exception? failure = null;
 
-        try
+        await using (Spinner.Start(WaitingLabel, showElapsed: true))
         {
-            string? result = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, cancellationToken);
-            timer.Stop();
-            await Spinner.StopAsync(spinnerCts, spinner);
-
-            if (string.IsNullOrEmpty(result))
+            try
             {
-                RollbackLastUserTurn();
-                RecordEmpty(prompt, timer.Elapsed, streaming: false);
-                return;
+                answer = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, cancellationToken);
             }
-
-            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = result }] });
-            _conversationLogger.LogResponse(result, timer.Elapsed, _selectedModel);
-
-            RequestRecord record = new()
+            catch (Exception ex)
             {
-                Model = _selectedModel,
-                Streaming = false,
-                Outcome = RequestOutcome.Success,
-                Elapsed = timer.Elapsed,
-                PromptLength = prompt.Length,
-                ResponseLength = result.Length
-            };
+                answer = (ex as GeminiApiException)?.PartialText;
+                failure = ex;
+            }
+        }
 
-            _stats.Record(record);
-            DisplayResponse(result, record);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        timer.Stop();
+
+        if (!string.IsNullOrEmpty(answer))
         {
-            timer.Stop();
-            await Spinner.StopAsync(spinnerCts, spinner);
-            HandleCancellation(prompt, timer.Elapsed, new StringBuilder(), null, streaming: false, anyChunk: false);
+            ConsoleSafe.WriteLineColored($"\n╭─── Response ── ⏱ {Formatting.Elapsed(timer.Elapsed)} ──╮", ConsoleColor.Cyan);
+            Console.WriteLine(answer);
+            ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
         }
-        catch (GeminiApiException ex)
-        {
-            timer.Stop();
-            await Spinner.StopAsync(spinnerCts, spinner);
-            HandleApiFailure(ex, prompt, timer.Elapsed, streaming: false);
-        }
-        catch (Exception ex)
-        {
-            timer.Stop();
-            await Spinner.StopAsync(spinnerCts, spinner);
-            HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: false);
-        }
+
+        Complete(prompt, answer ?? string.Empty, timer.Elapsed, timeToFirstToken: null, streaming: false, failure, cancellationToken);
     }
 
-    private void HandleCancellation(
+    private void Complete(
         string prompt,
+        string answer,
         TimeSpan elapsed,
-        StringBuilder partial,
         TimeSpan? timeToFirstToken,
         bool streaming,
-        bool anyChunk)
+        Exception? failure,
+        CancellationToken cancellationToken)
     {
-        if (streaming && anyChunk && partial.Length > 0)
+        if (answer.Length > 0)
         {
-            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = partial.ToString() }] });
+            _chatHistory.Add(new Content { Role = "model", Parts = [new Part { Text = answer }] });
         }
         else
         {
             RollbackLastUserTurn();
         }
 
-        ConsoleSafe.WriteLineColored($"⏹ Request cancelled after {Formatting.Elapsed(elapsed)}.", ConsoleColor.Yellow);
-        _conversationLogger.LogCancellation(_selectedModel, prompt, elapsed);
-
-        _stats.Record(new RequestRecord
+        RequestRecord record = new()
         {
             Model = _selectedModel,
             Streaming = streaming,
-            Outcome = RequestOutcome.Cancelled,
+            Outcome = answer.Length > 0 ? RequestOutcome.Success : RequestOutcome.Empty,
             Elapsed = elapsed,
             TimeToFirstToken = timeToFirstToken,
             PromptLength = prompt.Length,
-            ResponseLength = partial.Length
-        });
-    }
+            ResponseLength = answer.Length
+        };
 
-    private void HandleApiFailure(GeminiApiException exception, string prompt, TimeSpan elapsed, bool streaming)
-    {
-        RollbackLastUserTurn();
-
-        ConsoleSafe.WriteLineColored($"{IconFor(exception.Kind)} {exception.Message}", ConsoleColor.Red);
-
-        if (exception.RetryAfter is { } retry
-            && exception.Kind is GeminiErrorKind.RateLimited or GeminiErrorKind.ServiceUnavailable
-            && !exception.IsQuotaZero)
+        switch (failure)
         {
-            ConsoleSafe.WriteLineColored(
-                string.Create(CultureInfo.InvariantCulture, $"   ↻ Suggested wait: ~{Math.Ceiling(retry.TotalSeconds):0}s"),
-                ConsoleColor.DarkYellow);
+            case null when answer.Length == 0:
+                ReportEmpty(record);
+                break;
+
+            case null:
+                _conversationLogger.LogResponse(answer, elapsed, _selectedModel, timeToFirstToken, streaming);
+                break;
+
+            case OperationCanceledException when cancellationToken.IsCancellationRequested:
+                record = record with { Outcome = RequestOutcome.Cancelled };
+                ConsoleSafe.WriteLineColored($"⏹ Request cancelled after {Formatting.Elapsed(elapsed)}.", ConsoleColor.Yellow);
+                _conversationLogger.LogCancellation(_selectedModel, prompt, elapsed, answer);
+                break;
+
+            default:
+                record = record with { Outcome = RequestOutcome.Failed, ErrorCategory = CategoryOf(failure) };
+                ReportFailure(failure, prompt, answer, elapsed);
+                break;
         }
 
-        if (exception.Kind is GeminiErrorKind.RateLimited
-            or GeminiErrorKind.ServiceUnavailable
-            or GeminiErrorKind.Unauthorized
-            or GeminiErrorKind.NotFound)
+        _stats.Record(record);
+
+        if (answer.Length > 0 && record.Outcome != RequestOutcome.Cancelled)
         {
-            ConsoleSafe.WriteLineColored("   💡 Tip: use the 'model' command to switch to a different model.", ConsoleColor.DarkGray);
+            DisplayMetrics(record, answer);
         }
-
-        _conversationLogger.LogFailure(exception, _selectedModel, prompt, elapsed);
-        _logger.LogWarning(exception, "Request to {Model} failed ({Kind})", _selectedModel, exception.Kind);
-
-        _stats.Record(new RequestRecord
-        {
-            Model = _selectedModel,
-            Streaming = streaming,
-            Outcome = RequestOutcome.Failed,
-            Elapsed = elapsed,
-            PromptLength = prompt.Length,
-            ResponseLength = 0,
-            ErrorCategory = exception.Kind.ToString()
-        });
     }
 
-    private void HandleUnexpectedFailure(Exception exception, string prompt, TimeSpan elapsed, bool streaming)
-    {
-        RollbackLastUserTurn();
-        ConsoleSafe.WriteLineColored($"❌ Unexpected error: {exception.Message}", ConsoleColor.Red);
-        _conversationLogger.LogFailure(exception, _selectedModel, prompt, elapsed);
-        _logger.LogError(exception, "Unexpected error during generation for {Model}", _selectedModel);
+    private static string CategoryOf(Exception failure) =>
+        failure is GeminiApiException exception ? exception.Kind.ToString() : failure.GetType().Name;
 
-        _stats.Record(new RequestRecord
-        {
-            Model = _selectedModel,
-            Streaming = streaming,
-            Outcome = RequestOutcome.Failed,
-            Elapsed = elapsed,
-            PromptLength = prompt.Length,
-            ResponseLength = 0,
-            ErrorCategory = exception.GetType().Name
-        });
-    }
-
-    private void RecordEmpty(string prompt, TimeSpan elapsed, bool streaming)
+    private void ReportEmpty(RequestRecord record)
     {
         ConsoleSafe.WriteLineColored(
-            $"⚠ No content returned (took {Formatting.Elapsed(elapsed)}). It may have been empty or filtered.",
+            $"⚠ No content returned (took {Formatting.Elapsed(record.Elapsed)}). It may have been empty or filtered.",
             ConsoleColor.Yellow);
-        _conversationLogger.LogResponse("(no content returned)", elapsed, _selectedModel, null, streaming);
+        _conversationLogger.LogResponse("(no content returned)", record.Elapsed, record.Model, null, record.Streaming);
+    }
 
-        _stats.Record(new RequestRecord
+    private void ReportFailure(Exception failure, string prompt, string partial, TimeSpan elapsed)
+    {
+        _conversationLogger.LogFailure(failure, _selectedModel, prompt, elapsed, partial);
+
+        if (failure is GeminiApiException exception)
         {
-            Model = _selectedModel,
-            Streaming = streaming,
-            Outcome = RequestOutcome.Empty,
-            Elapsed = elapsed,
-            PromptLength = prompt.Length,
-            ResponseLength = 0
-        });
+            _logger.LogWarning(exception, "Request to {Model} failed ({Kind})", _selectedModel, exception.Kind);
+            ConsoleSafe.WriteLineColored($"{IconFor(exception.Kind)} {exception.Message}", ConsoleColor.Red);
+
+            if (exception.Kind is GeminiErrorKind.RateLimited
+                or GeminiErrorKind.ServiceUnavailable
+                or GeminiErrorKind.Unauthorized
+                or GeminiErrorKind.NotFound)
+            {
+                ConsoleSafe.WriteLineColored("   💡 Tip: use the 'model' command to switch to a different model.", ConsoleColor.DarkGray);
+            }
+        }
+        else
+        {
+            _logger.LogError(failure, "Unexpected error during generation for {Model}", _selectedModel);
+            ConsoleSafe.WriteLineColored($"❌ Unexpected error: {failure.Message}", ConsoleColor.Red);
+        }
+
+        if (partial.Length > 0)
+        {
+            ConsoleSafe.WriteLineColored(
+                "   💡 This answer is incomplete. It stays in the conversation, so you can ask the model to continue.",
+                ConsoleColor.DarkGray);
+        }
     }
 
     private static string IconFor(GeminiErrorKind kind) => kind switch
@@ -567,45 +502,31 @@ public sealed class AppRunner : IDisposable
         GeminiErrorKind.Timeout => "⌛",
         GeminiErrorKind.Network => "📡",
         GeminiErrorKind.BadRequest => "✋",
+        GeminiErrorKind.Incomplete => "✂",
         _ => "❌"
     };
 
-    private static void EndStreamFrame()
+    private void DisplayMetrics(RequestRecord record, string answer)
     {
-        Console.WriteLine();
-        ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
-    }
-
-    private void DisplayResponse(string response, RequestRecord record)
-    {
-        ConsoleSafe.WriteLineColored($"\n╭─── Response ── ⏱ {Formatting.Elapsed(record.Elapsed)} ──╮", ConsoleColor.Cyan);
-        Console.WriteLine(response);
-        ConsoleSafe.WriteLineColored("╰──────────────────────────╯", ConsoleColor.Cyan);
-        DisplayMetrics("Performance", record, response);
-    }
-
-    private void DisplayMetrics(string title, RequestRecord record, string responseText)
-    {
-        int words = Formatting.CountWords(responseText);
         int tokens = Formatting.EstimateTokens(record.ResponseLength);
-        double seconds = Math.Max(record.Elapsed.TotalSeconds, 0.001);
-        double tokensPerSecond = tokens / seconds;
 
         ConsoleSafe.SetColor(ConsoleColor.DarkGray);
-        Console.WriteLine($"📊 {title}:");
+        Console.WriteLine(record.Streaming ? "📊 Streaming Performance:" : "📊 Performance:");
 
-        if (record.Streaming && record.TimeToFirstToken is { } ttft)
+        if (record.TimeToFirstToken is { } ttft)
         {
             Console.WriteLine($"   └─ Time to first token : {Formatting.Elapsed(ttft)}");
         }
 
         Console.WriteLine($"   └─ Total time          : {Formatting.Elapsed(record.Elapsed)}");
-        Console.WriteLine($"   └─ Words / characters  : {words} / {record.ResponseLength:N0}");
-        Console.WriteLine(string.Create(
-            CultureInfo.InvariantCulture,
-            $"   └─ Est. tokens / speed : ~{tokens} / {tokensPerSecond:F1} tok/s {SpeedBar(tokensPerSecond)}"));
+        Console.WriteLine($"   └─ Words / characters  : {Formatting.CountWords(answer)} / {record.ResponseLength:N0}");
+        Console.WriteLine(record.TokensPerSecond is { } speed
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"   └─ Est. tokens / speed : ~{tokens} / {speed:F1} tok/s{(record.Streaming ? " after the first token" : string.Empty)} {SpeedBar(speed)}")
+            : $"   └─ Est. tokens         : ~{tokens}");
 
-        if (_stats.SuccessCount > 1 && _stats.AverageSuccessTime is { } average)
+        if (record.IsSuccess && _stats.SuccessCount > 1 && _stats.AverageSuccessTime is { } average)
         {
             string comparison = record.Elapsed < average ? "🟢 faster than avg" : "🔴 slower than avg";
             Console.WriteLine($"   └─ Session avg         : {Formatting.Elapsed(average)} ({comparison})");
@@ -682,10 +603,11 @@ public sealed class AppRunner : IDisposable
             $"Enter a prompt or command (exit · reset · model · context · stats · log · stream[{(_streamingEnabled ? "ON" : "OFF")}] · help):",
             ConsoleColor.DarkGray);
 
-        if (_chatHistory.Count > 0)
-        {
-            ConsoleSafe.WriteLineColored($"(context: {CountTurns()} turn(s))", ConsoleColor.DarkGray);
-        }
+        ConsoleSafe.WriteLineColored(
+            _chatHistory.Count > 0
+                ? $"(model: {_selectedModel} · context: {CountTurns()} turn(s))"
+                : $"(model: {_selectedModel})",
+            ConsoleColor.DarkGray);
 
         Console.Write("> ");
     }
