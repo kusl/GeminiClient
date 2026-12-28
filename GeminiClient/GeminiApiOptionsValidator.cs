@@ -50,6 +50,12 @@ public sealed class GeminiApiOptionsValidator : IValidateOptions<GeminiApiOption
             failures.Add($"MaxRetryDelayMilliseconds must be between 0 and {MaxRetryDelayCeilingMilliseconds}.");
         }
 
+        if (!string.IsNullOrWhiteSpace(options.ContextSections)
+            && !ContextSectionNames.TryParse(options.ContextSections, out _))
+        {
+            failures.Add($"ContextSections must list only: {ContextSectionNames.Choices}.");
+        }
+
         return failures.Count == 0
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail(failures);

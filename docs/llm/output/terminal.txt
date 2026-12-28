@@ -82,18 +82,18 @@ The given project `GeminiMockApi` has no updates given the current sources.
 real	0m3.312s
 user	0m2.396s
 sys	0m0.383s
+kushal@fedora:~/src/dotnet/GeminiClient$ time git apply --index geminiclient-context-and-ci.patch
+error: can't open patch 'geminiclient-context-and-ci.patch': No such file or directory
+
+real	0m0.001s
+user	0m0.000s
+sys	0m0.001s
+kushal@fedora:~/src/dotnet/GeminiClient$ time git apply --index ~/Downloads/geminiclient-context-and-ci.patch
+
+real	0m0.025s
+user	0m0.002s
+sys	0m0.012s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
-
-
-
-
-
-
-
-
-
-
-
 
 
 

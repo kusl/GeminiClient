@@ -4,5 +4,7 @@ namespace GeminiClient;
 
 public interface IEnvironmentContextService
 {
-    Content GetSystemInstruction();
+    ContextSections Sections { get; set; }
+
+    Content? GetSystemInstruction(string modelName);
 }

@@ -22,6 +22,8 @@ public sealed class GeminiApiOptions
 
     public bool EnableDetailedLogging { get; set; }
 
+    public string? ContextSections { get; set; }
+
     public TimeSpan RetryBaseDelay => TimeSpan.FromMilliseconds(Math.Max(0, RetryBaseDelayMilliseconds));
 
     public TimeSpan MaxRetryDelay => TimeSpan.FromMilliseconds(Math.Max(0, MaxRetryDelayMilliseconds));

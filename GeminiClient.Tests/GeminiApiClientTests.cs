@@ -106,6 +106,20 @@ public sealed class GeminiApiClientTests
         Assert.Equal(2, root.GetProperty("contents").GetArrayLength());
         Assert.Equal("first", root.GetProperty("contents")[0].GetProperty("parts")[0].GetProperty("text").GetString());
         Assert.Equal(1, context.CallCount);
+        Assert.Equal(Model, context.LastModel);
+    }
+
+    [Fact]
+    public async Task GenerateContent_OmitsSystemInstruction_WhenContextIsOff()
+    {
+        using StubHttpMessageHandler handler = StubHttpMessageHandler.Always(HttpStatusCode.OK, Responses.Text("ok"));
+        using HttpClient http = Http(handler);
+        GeminiApiClient client = Create(http, context: new FixedEnvironmentContext { Sections = ContextSections.None });
+
+        await client.GenerateContentAsync(Model, "hi", TestContext.Current.CancellationToken);
+
+        using JsonDocument document = JsonDocument.Parse(handler.RequestBodies[0]);
+        Assert.False(document.RootElement.TryGetProperty("system_instruction", out _));
     }
 
     [Fact]

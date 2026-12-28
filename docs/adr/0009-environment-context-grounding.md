@@ -1,6 +1,6 @@
 # ADR-0009: Environment-context grounding of the model
 
-- Status: Accepted
+- Status: Superseded by ADR-0015
 - Date: 2026-07-11
 
 ## Context

@@ -54,7 +54,11 @@ public static class ServiceCollectionExtensions
         options.RetryBaseDelayMilliseconds = ParseInt(section["RetryBaseDelayMilliseconds"], options.RetryBaseDelayMilliseconds);
         options.MaxRetryDelayMilliseconds = ParseInt(section["MaxRetryDelayMilliseconds"], options.MaxRetryDelayMilliseconds);
         options.EnableDetailedLogging = ParseBool(section["EnableDetailedLogging"], options.EnableDetailedLogging);
+        options.ContextSections = ReadList(section.GetSection("ContextSections")) ?? options.ContextSections;
     }
+
+    private static string? ReadList(IConfigurationSection section) =>
+        section.Value ?? (section.Exists() ? string.Join(',', section.GetChildren().Select(item => item.Value)) : null);
 
     private static int ParseInt(string? value, int fallback) =>
         int.TryParse(value, out int parsed) ? parsed : fallback;

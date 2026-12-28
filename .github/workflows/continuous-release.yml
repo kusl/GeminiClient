@@ -6,89 +6,117 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   DOTNET_VERSION: '11.0.x'
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
   PROJECT_PATH: 'GeminiClientConsole/GeminiClientConsole.csproj'
 
 jobs:
-  build-and-release:
+  test:
+    name: Test
     runs-on: ubuntu-latest
-    
+    outputs:
+      version: ${{ steps.versioning.outputs.version }}
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v5
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 
-    - name: Generate Version
+    - name: Run tests
+      run: dotnet test --configuration Release
+
+    - name: Generate version
       id: versioning
       run: |
-        # Extract 0.0.7 from <Version>0.0.7</Version>
-        BASE_VERSION=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
-        # Create 0.0.7.45 (where 45 is the run number)
-        NEW_VERSION="${BASE_VERSION}.${{ github.run_number }}"
-        echo "Calculated Version: $NEW_VERSION"
-        echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+        base_version="$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)"
+        echo "version=${base_version}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-    - name: Restore dependencies
-      run: dotnet restore ${{ env.PROJECT_PATH }}
+  publish:
+    name: Publish ${{ matrix.runtime }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [linux-x64, linux-arm64, win-x64, win-arm64, osx-arm64, osx-x64]
 
-    # Build for Linux
-    - name: Build Linux x64
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ env.DOTNET_VERSION }}
+
+    - name: Publish and package
+      env:
+        RUNTIME: ${{ matrix.runtime }}
+        VERSION: ${{ needs.test.outputs.version }}
       run: |
-        dotnet publish ${{ env.PROJECT_PATH }} \
+        set -euo pipefail
+        name="gemini-client-$RUNTIME"
+        mkdir -p dist
+
+        dotnet publish "$PROJECT_PATH" \
           --configuration Release \
-          --runtime linux-x64 \
+          --runtime "$RUNTIME" \
           --self-contained true \
-          --output ./publish/linux-x64 \
+          --output publish \
           -p:PublishSingleFile=true \
           -p:PublishTrimmed=true \
-          -p:Version=${{ steps.versioning.outputs.version }} \
-          -p:FileVersion=${{ steps.versioning.outputs.version }} \
-          -p:AssemblyVersion=${{ steps.versioning.outputs.version }}
+          -p:Version="$VERSION" \
+          -p:FileVersion="$VERSION" \
+          -p:AssemblyVersion="$VERSION"
 
-        # Package
-        cd ./publish/linux-x64
-        chmod +x GeminiClientConsole
-        mv GeminiClientConsole gemini-client-linux-x64
-        tar -czf ../../gemini-client-linux-x64.tar.gz gemini-client-linux-x64
-        cd ../..
+        if [[ "$RUNTIME" == win-* ]]; then
+          mv publish/GeminiClientConsole.exe "$name.exe"
+          zip "dist/$name.zip" "$name.exe"
+        else
+          mv publish/GeminiClientConsole "$name"
+          chmod +x "$name"
+          tar -czf "dist/$name.tar.gz" "$name"
+        fi
 
-    # Build for Windows
-    - name: Build Windows x64
-      run: |
-        dotnet publish ${{ env.PROJECT_PATH }} \
-          --configuration Release \
-          --runtime win-x64 \
-          --self-contained true \
-          --output ./publish/win-x64 \
-          -p:PublishSingleFile=true \
-          -p:PublishTrimmed=true \
-          -p:Version=${{ steps.versioning.outputs.version }} \
-          -p:FileVersion=${{ steps.versioning.outputs.version }} \
-          -p:AssemblyVersion=${{ steps.versioning.outputs.version }}
+    - name: Upload package
+      uses: actions/upload-artifact@v7
+      with:
+        name: gemini-client-${{ matrix.runtime }}
+        path: dist/*
+        if-no-files-found: error
+        retention-days: 1
 
-        # Package
-        cd ./publish/win-x64
-        mv GeminiClientConsole.exe gemini-client-win-x64.exe
-        zip -r ../../gemini-client-win-x64.zip gemini-client-win-x64.exe
-        cd ../..
+  release:
+    name: Release
+    needs: [test, publish]
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
-    - name: Create Release
+    steps:
+    - name: Download packages
+      uses: actions/download-artifact@v8
+      with:
+        pattern: gemini-client-*
+        merge-multiple: true
+        path: dist
+
+    - name: Create release
       uses: softprops/action-gh-release@v3
       with:
-        tag_name: v${{ steps.versioning.outputs.version }}
-        name: Release v${{ steps.versioning.outputs.version }}
-        draft: false
-        prerelease: false
+        tag_name: v${{ needs.test.outputs.version }}
+        name: Release v${{ needs.test.outputs.version }}
+        target_commitish: ${{ github.sha }}
         generate_release_notes: true
-        files: |
-          gemini-client-linux-x64.tar.gz
-          gemini-client-win-x64.zip
+        make_latest: ${{ hashFiles('dist/gemini-client-linux-x64.tar.gz') != '' }}
+        fail_on_unmatched_files: true
+        files: dist/*

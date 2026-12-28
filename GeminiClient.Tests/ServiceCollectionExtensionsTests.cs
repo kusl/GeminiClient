@@ -25,7 +25,8 @@ public sealed class ServiceCollectionExtensionsTests
         ["GeminiSettings:MaxRetries"] = "5",
         ["GeminiSettings:RetryBaseDelayMilliseconds"] = "250",
         ["GeminiSettings:MaxRetryDelayMilliseconds"] = "30000",
-        ["GeminiSettings:EnableDetailedLogging"] = "true"
+        ["GeminiSettings:EnableDetailedLogging"] = "true",
+        ["GeminiSettings:ContextSections"] = "time, project"
     };
 
     [Fact]
@@ -48,6 +49,7 @@ public sealed class ServiceCollectionExtensionsTests
         Assert.Equal(250, options.RetryBaseDelayMilliseconds);
         Assert.Equal(30_000, options.MaxRetryDelayMilliseconds);
         Assert.True(options.EnableDetailedLogging);
+        Assert.Equal("time, project", options.ContextSections);
     }
 
     [Fact]
@@ -67,6 +69,21 @@ public sealed class ServiceCollectionExtensionsTests
         Assert.Equal(1_000, options.RetryBaseDelayMilliseconds);
         Assert.Equal(60_000, options.MaxRetryDelayMilliseconds);
         Assert.False(options.EnableDetailedLogging);
+        Assert.Null(options.ContextSections);
+    }
+
+    [Fact]
+    public void Bind_AcceptsContextSectionsAsAJsonArray()
+    {
+        GeminiApiOptions options = new();
+
+        ServiceCollectionExtensions.Bind(Section(new Dictionary<string, string?>
+        {
+            ["GeminiSettings:ContextSections:0"] = "time",
+            ["GeminiSettings:ContextSections:1"] = "locale"
+        }), options);
+
+        Assert.Equal("time,locale", options.ContextSections);
     }
 
     [Fact]

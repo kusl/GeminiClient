@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using GeminiClient;
 using Microsoft.Extensions.Logging;
@@ -21,7 +22,9 @@ public sealed class FileLoggerProvider : ILoggerProvider
         {
             string target = directory ?? AppPaths.LogDirectory();
             Directory.CreateDirectory(target);
-            FilePath = Path.Combine(target, $"diagnostics_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
+            FilePath = Path.Combine(
+                target,
+                string.Create(CultureInfo.InvariantCulture, $"diagnostics_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log"));
             _writer = new StreamWriter(FilePath, append: true, Encoding.UTF8) { AutoFlush = true };
         }
         catch (Exception ex)
@@ -100,7 +103,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
             }
 
             StringBuilder builder = new();
-            builder.Append('[').Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append("] ");
+            builder.Append('[').Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).Append("] ");
             builder.Append(logLevel.ToString().ToUpperInvariant()).Append(' ');
             builder.Append(category).Append(" — ").Append(formatter(state, exception));
 

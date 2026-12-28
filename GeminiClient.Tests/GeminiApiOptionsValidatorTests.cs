@@ -132,6 +132,23 @@ public sealed class GeminiApiOptionsValidatorTests
         Assert.Contains(result.Failures!, f => f.StartsWith("MaxRetryDelayMilliseconds", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("none")]
+    [InlineData("time, hardware")]
+    public void ContextSections_AcceptsKnownNames(string? sections) =>
+        Assert.True(Validate(o => o.ContextSections = sections).Succeeded);
+
+    [Fact]
+    public void ContextSections_RejectsTyposInsteadOfFallingBackToTheDefault()
+    {
+        ValidateOptionsResult result = Validate(o => o.ContextSections = "tme");
+
+        Assert.True(result.Failed);
+        Assert.Contains(result.Failures!, f => f.StartsWith("ContextSections", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Validate_ReportsEveryFailureAtOnce()
     {
@@ -143,10 +160,11 @@ public sealed class GeminiApiOptionsValidatorTests
             o.MaxRetries = 99;
             o.RetryBaseDelayMilliseconds = -1;
             o.MaxRetryDelayMilliseconds = -1;
+            o.ContextSections = "nope";
         });
 
         Assert.True(result.Failed);
-        Assert.Equal(6, result.Failures!.Count());
+        Assert.Equal(7, result.Failures!.Count());
     }
 
     [Fact]

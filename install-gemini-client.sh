@@ -38,7 +38,6 @@ function detect_arch() {
             ;;
         aarch64)
             GH_ARCH="linux-arm64"
-            echo "⚠️  Note: While the project supports ARM64, the current CI pipeline might only publish x64 releases."
             ;;
         armv7l)
             GH_ARCH="linux-arm"
@@ -112,9 +111,7 @@ else
 {
     "Logging": {
         "LogLevel": {
-            "Default": "Warning",
-            "GeminiClient": "Warning",
-            "GeminiClientConsole": "Information"
+            "Default": "Warning"
         }
     },
     "GeminiSettings": {

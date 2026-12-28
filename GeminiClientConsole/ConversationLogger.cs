@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using GeminiClient;
 
@@ -27,7 +28,9 @@ public sealed class ConversationLogger : IDisposable
             throw new InvalidOperationException($"Failed to create log directory: {_logDirectory}", ex);
         }
 
-        _sessionLogPath = Path.Combine(_logDirectory, $"conversation_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.txt");
+        _sessionLogPath = Path.Combine(
+            _logDirectory,
+            string.Create(CultureInfo.InvariantCulture, $"conversation_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.txt"));
 
         try
         {
@@ -53,9 +56,9 @@ public sealed class ConversationLogger : IDisposable
         }
 
         StringBuilder entry = new();
-        entry.AppendLine($"[{Now()}] PROMPT");
-        entry.AppendLine($"Model: {modelName}");
-        entry.AppendLine($"Mode: {(isStreaming ? "Streaming" : "Standard")}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"[{Now()}] PROMPT");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Model: {modelName}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Mode: {(isStreaming ? "Streaming" : "Standard")}");
         entry.AppendLine(Rule);
         entry.AppendLine(prompt);
         entry.AppendLine(Rule);
@@ -76,18 +79,18 @@ public sealed class ConversationLogger : IDisposable
         }
 
         StringBuilder entry = new();
-        entry.AppendLine($"[{Now()}] RESPONSE");
-        entry.AppendLine($"Model: {modelName}");
-        entry.AppendLine($"Mode: {(streaming ? "Streaming" : "Standard")}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"[{Now()}] RESPONSE");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Model: {modelName}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Mode: {(streaming ? "Streaming" : "Standard")}");
 
         if (timeToFirstToken is { } ttft)
         {
-            entry.AppendLine($"Time to First Token: {Formatting.Elapsed(ttft)}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"Time to First Token: {Formatting.Elapsed(ttft)}");
         }
 
-        entry.AppendLine($"Elapsed Time: {Formatting.Elapsed(elapsed)}");
-        entry.AppendLine($"Characters: {response.Length:N0}");
-        entry.AppendLine($"Words: {Formatting.CountWords(response):N0}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Elapsed Time: {Formatting.Elapsed(elapsed)}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Characters: {response.Length:N0}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Words: {Formatting.CountWords(response):N0}");
         entry.AppendLine(Rule);
         entry.AppendLine(response);
         entry.AppendLine(Rule);
@@ -103,34 +106,34 @@ public sealed class ConversationLogger : IDisposable
         }
 
         StringBuilder entry = new();
-        entry.AppendLine($"[{Now()}] FAILURE");
-        entry.AppendLine($"Model: {modelName}");
-        entry.AppendLine($"Time to Failure: {Formatting.Elapsed(elapsed)}");
-        entry.AppendLine($"Error Type: {exception.GetType().Name}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"[{Now()}] FAILURE");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Model: {modelName}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Time to Failure: {Formatting.Elapsed(elapsed)}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Error Type: {exception.GetType().Name}");
 
         if (exception is GeminiApiException apiException)
         {
-            entry.AppendLine($"Kind: {apiException.Kind}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"Kind: {apiException.Kind}");
 
             if (apiException.StatusCode is { } status)
             {
-                entry.AppendLine($"HTTP Status: {(int)status} {status}");
+                entry.AppendLine(CultureInfo.InvariantCulture, $"HTTP Status: {(int)status} {status}");
             }
 
             if (!string.IsNullOrEmpty(apiException.ApiStatus))
             {
-                entry.AppendLine($"API Status: {apiException.ApiStatus}");
+                entry.AppendLine(CultureInfo.InvariantCulture, $"API Status: {apiException.ApiStatus}");
             }
 
             if (apiException.RetryAfter is { } retry)
             {
-                entry.AppendLine($"Retry After: {Formatting.Elapsed(retry)}");
+                entry.AppendLine(CultureInfo.InvariantCulture, $"Retry After: {Formatting.Elapsed(retry)}");
             }
 
-            entry.AppendLine($"Transient: {apiException.IsTransient} | QuotaZero: {apiException.IsQuotaZero}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"Transient: {apiException.IsTransient} | QuotaZero: {apiException.IsQuotaZero}");
         }
 
-        entry.AppendLine($"Message: {exception.Message}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Message: {exception.Message}");
 
         if (!string.IsNullOrWhiteSpace(prompt))
         {
@@ -140,7 +143,7 @@ public sealed class ConversationLogger : IDisposable
 
         if (exception.InnerException is not null)
         {
-            entry.AppendLine($"Inner Exception: {exception.InnerException.GetType().Name}: {exception.InnerException.Message}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"Inner Exception: {exception.InnerException.GetType().Name}: {exception.InnerException.Message}");
         }
 
         entry.AppendLine("Stack Trace:");
@@ -153,9 +156,9 @@ public sealed class ConversationLogger : IDisposable
     public void LogCancellation(string modelName, string? prompt, TimeSpan elapsed)
     {
         StringBuilder entry = new();
-        entry.AppendLine($"[{Now()}] CANCELLED");
-        entry.AppendLine($"Model: {modelName}");
-        entry.AppendLine($"Elapsed Before Cancel: {Formatting.Elapsed(elapsed)}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"[{Now()}] CANCELLED");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Model: {modelName}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Elapsed Before Cancel: {Formatting.Elapsed(elapsed)}");
 
         if (!string.IsNullOrWhiteSpace(prompt))
         {
@@ -183,28 +186,28 @@ public sealed class ConversationLogger : IDisposable
         ArgumentNullException.ThrowIfNull(stats);
 
         StringBuilder entry = new();
-        entry.AppendLine($"[{Now()}] SESSION STATISTICS");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"[{Now()}] SESSION STATISTICS");
         entry.AppendLine(Rule);
-        entry.AppendLine($"Attempts: {stats.TotalAttempts} (success {stats.SuccessCount}, failed {stats.FailureCount}, cancelled {stats.CancelledCount}, empty {stats.EmptyCount})");
-        entry.AppendLine($"Success Rate: {stats.SuccessRate:P0}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Attempts: {stats.TotalAttempts} (success {stats.SuccessCount}, failed {stats.FailureCount}, cancelled {stats.CancelledCount}, empty {stats.EmptyCount})");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Success Rate: {stats.SuccessRate:P0}");
 
         if (stats.AverageSuccessTime is { } average)
         {
-            entry.AppendLine($"Response Time (success): avg {Formatting.Elapsed(average)}, fastest {Formatting.Elapsed(stats.FastestSuccessTime!.Value)}, slowest {Formatting.Elapsed(stats.SlowestSuccessTime!.Value)}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"Response Time (success): avg {Formatting.Elapsed(average)}, fastest {Formatting.Elapsed(stats.FastestSuccessTime!.Value)}, slowest {Formatting.Elapsed(stats.SlowestSuccessTime!.Value)}");
         }
 
         if (stats.AverageTimeToFirstToken is { } ttft)
         {
-            entry.AppendLine($"Avg Time to First Token: {Formatting.Elapsed(ttft)}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"Avg Time to First Token: {Formatting.Elapsed(ttft)}");
         }
 
         if (stats.FailureCount > 0 && stats.AverageFailureTime is { } averageFailure)
         {
-            entry.AppendLine($"Avg Time to Failure: {Formatting.Elapsed(averageFailure)}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"Avg Time to Failure: {Formatting.Elapsed(averageFailure)}");
         }
 
-        entry.AppendLine($"Total Output: {stats.TotalResponseCharacters:N0} characters");
-        entry.AppendLine($"Session Duration: {Formatting.Elapsed(stats.SessionDuration)}");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Total Output: {stats.TotalResponseCharacters:N0} characters");
+        entry.AppendLine(CultureInfo.InvariantCulture, $"Session Duration: {Formatting.Elapsed(stats.SessionDuration)}");
 
         if (stats.FailureCategories.Count > 0)
         {
@@ -212,7 +215,7 @@ public sealed class ConversationLogger : IDisposable
             entry.AppendLine("Failures by type:");
             foreach (KeyValuePair<string, int> failure in stats.FailureCategories.OrderByDescending(x => x.Value))
             {
-                entry.AppendLine($"  - {failure.Key}: {failure.Value}");
+                entry.AppendLine(CultureInfo.InvariantCulture, $"  - {failure.Key}: {failure.Value}");
             }
         }
 
@@ -221,7 +224,7 @@ public sealed class ConversationLogger : IDisposable
         foreach (ModelUsage usage in stats.ModelUsage)
         {
             string suffix = usage.AverageSuccessTime is { } value ? $", avg {Formatting.Elapsed(value)}" : string.Empty;
-            entry.AppendLine($"  - {usage.Model}: {usage.Attempts} attempt(s), {usage.Successes} ok{suffix}");
+            entry.AppendLine(CultureInfo.InvariantCulture, $"  - {usage.Model}: {usage.Attempts} attempt(s), {usage.Successes} ok{suffix}");
         }
 
         entry.AppendLine(Rule);
@@ -264,8 +267,8 @@ public sealed class ConversationLogger : IDisposable
         header.AppendLine(Banner);
         header.AppendLine("           GEMINI CONVERSATION LOG");
         header.AppendLine(Banner);
-        header.AppendLine($"Session Started: {Now()}");
-        header.AppendLine($"Log File: {_sessionLogPath}");
+        header.AppendLine(CultureInfo.InvariantCulture, $"Session Started: {Now()}");
+        header.AppendLine(CultureInfo.InvariantCulture, $"Log File: {_sessionLogPath}");
         header.AppendLine(Banner);
         header.AppendLine();
         Write(header.ToString());
@@ -291,5 +294,5 @@ public sealed class ConversationLogger : IDisposable
         }
     }
 
-    private static string Now() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+    private static string Now() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 }

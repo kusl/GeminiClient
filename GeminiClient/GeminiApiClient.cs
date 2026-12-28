@@ -62,7 +62,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
         ArgumentNullException.ThrowIfNull(history);
 
         Uri requestUri = BuildRequestUri(modelName, GenerateContentMethod, sse: false);
-        string json = SerializeRequest(history);
+        string json = SerializeRequest(modelName, history);
 
         using CancellationTokenSource timeout = CreateLinkedTimeout(cancellationToken, out CancellationToken effective);
 
@@ -106,7 +106,7 @@ public sealed class GeminiApiClient : IGeminiApiClient
         ArgumentNullException.ThrowIfNull(history);
 
         Uri requestUri = BuildRequestUri(modelName, StreamGenerateContentMethod, sse: true);
-        string json = SerializeRequest(history);
+        string json = SerializeRequest(modelName, history);
 
         _logger.LogInformation("Opening stream to {Model} with {Count} history item(s)", modelName, history.Count);
 
@@ -167,12 +167,12 @@ public sealed class GeminiApiClient : IGeminiApiClient
     private static List<Content> SingleTurn(string prompt) =>
         [new Content { Role = "user", Parts = [new Part { Text = prompt }] }];
 
-    private string SerializeRequest(List<Content> history)
+    private string SerializeRequest(string modelName, List<Content> history)
     {
         GeminiRequest body = new()
         {
             Contents = history,
-            SystemInstruction = _contextService.GetSystemInstruction()
+            SystemInstruction = _contextService.GetSystemInstruction(modelName)
         };
 
         return JsonSerializer.Serialize(body, GeminiJsonContext.Default.GeminiRequest);
@@ -305,14 +305,15 @@ public sealed class GeminiApiClient : IGeminiApiClient
         return source;
     }
 
-    private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         try
         {
             return await response.Content.ReadAsStringAsync(cancellationToken);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _logger.LogDebug(ex, "The response body could not be read");
             return string.Empty;
         }
     }

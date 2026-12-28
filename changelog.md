@@ -5,6 +5,37 @@ All notable changes to this project are documented here. The format is based on
 semantic versioning. The base version lives solely in `Directory.Build.props`; CI appends the
 run number (e.g. `0.1.0` → `0.1.0.<run>`).
 
+## [Unreleased]
+
+### Added
+- `context` command: shows which environment sections are shared and the exact text sent with the next
+  prompt. `context enable|disable <section>` changes it for the session.
+- `ContextSections` setting for the sections shared at startup. Unknown names fail validation.
+- The model is told the shell, its own model identifier, what the client cannot do, and which
+  sections were withheld.
+- Opt-in `project` section: working directory, git branch, target framework and project file names,
+  read from files without starting `git` or `dotnet`.
+- Releases for `linux-arm64`, `win-arm64`, `osx-arm64` and `osx-x64`.
+- ADR-0015 (selectable environment context) and ADR-0016 (CI signals).
+
+### Changed
+- The machine name, user name, uptime and .NET runtime are no longer sent. The working directory and
+  hardware facts are sent only when enabled.
+- `IEnvironmentContextService.GetSystemInstruction` takes the model name and returns `null` when every
+  section is off; the service also exposes `Sections`.
+- The app's own log categories are recorded at `Debug` by default, including the full system
+  instruction. Startup facts and startup failures are logged too.
+- macOS runs in its own workflow, so a failed or queued macOS runner no longer fails or delays CI.
+- Releases run the tests first, build each platform independently and publish those that succeed.
+- The code-quality job uses the SDK's recommended rules and now fails when it finds something.
+
+### Fixed
+- `EnableDetailedLogging` was documented but had no effect.
+- Log file names and timestamps followed the user's calendar, so a Thai locale produced
+  `conversation_2569-…`. They are now culture-invariant.
+- The prompt claimed the model was running on the user's machine.
+- An unknown region was reported as metric, and US units as imperial.
+
 ## [0.1.0] - 2026-09-12
 
 A full rewrite of every source file. The behaviour users see is largely the same; what changed is

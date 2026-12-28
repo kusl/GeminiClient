@@ -12,6 +12,7 @@ public sealed class AppRunner : IDisposable
     public const string DefaultModel = "gemini-2.5-flash";
 
     private readonly IGeminiApiClient _geminiClient;
+    private readonly IEnvironmentContextService _contextService;
     private readonly ILogger<AppRunner> _logger;
     private readonly ConsoleModelSelector _modelSelector;
     private readonly ConversationLogger _conversationLogger;
@@ -28,11 +29,13 @@ public sealed class AppRunner : IDisposable
 
     public AppRunner(
         IGeminiApiClient geminiClient,
+        IEnvironmentContextService contextService,
         ILogger<AppRunner> logger,
         ConsoleModelSelector modelSelector,
         ConversationLogger conversationLogger)
     {
         _geminiClient = geminiClient ?? throw new ArgumentNullException(nameof(geminiClient));
+        _contextService = contextService ?? throw new ArgumentNullException(nameof(contextService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _modelSelector = modelSelector ?? throw new ArgumentNullException(nameof(modelSelector));
         _conversationLogger = conversationLogger ?? throw new ArgumentNullException(nameof(conversationLogger));
@@ -48,6 +51,9 @@ public sealed class AppRunner : IDisposable
             PrintBanner();
             _selectedModel = await _modelSelector.SelectInitialModelAsync(_appCts.Token);
             ConsoleSafe.WriteLineColored($"\n✓ Using model: {_selectedModel}", ConsoleColor.Green);
+            _logger.LogInformation(
+                "Session ready: model {Model}, context sections {Sections}",
+                _selectedModel, ContextSectionNames.Format(_contextService.Sections));
 
             while (!_appCts.IsCancellationRequested)
             {
@@ -146,6 +152,12 @@ public sealed class AppRunner : IDisposable
 
     private async Task<(bool Handled, bool Exit)> HandleCommandAsync(string input)
     {
+        if (ContextCommand.TryParse(input, out ContextCommand contextCommand))
+        {
+            HandleContextCommand(contextCommand, input);
+            return (true, false);
+        }
+
         switch (input.ToLowerInvariant())
         {
             case "exit":
@@ -183,12 +195,64 @@ public sealed class AppRunner : IDisposable
 
             case "help":
             case "?":
+                _conversationLogger.LogCommand("help");
                 PrintHelp();
                 return (true, false);
 
             default:
                 return (false, false);
         }
+    }
+
+    private void HandleContextCommand(ContextCommand command, string input)
+    {
+        if (command.Action == ContextAction.Invalid)
+        {
+            _conversationLogger.LogCommand($"{input} (not understood)");
+            ConsoleSafe.WriteLineColored(
+                $"❌ Use 'context enable <section>' or 'context disable <section>' with: {ContextSectionNames.Choices}.",
+                ConsoleColor.Red);
+            return;
+        }
+
+        _contextService.Sections = command.ApplyTo(_contextService.Sections);
+
+        string enabled = ContextSectionNames.Format(_contextService.Sections);
+        _conversationLogger.LogCommand($"context {command.Action.ToString().ToLowerInvariant()} (sending: {enabled})");
+        _logger.LogInformation("Context {Action}: now sending {Sections}", command.Action, enabled);
+
+        if (command.Action == ContextAction.Show)
+        {
+            ShowContext();
+        }
+        else
+        {
+            ConsoleSafe.WriteLineColored($"✓ Sent with every prompt: {enabled}.", ConsoleColor.Green);
+        }
+    }
+
+    private void ShowContext()
+    {
+        ConsoleSafe.WriteLineColored("\n🧭 Environment context sections:", ConsoleColor.Cyan);
+        foreach (ContextSections section in ContextSectionNames.Individual)
+        {
+            string state = _contextService.Sections.HasFlag(section) ? "on " : "off";
+            Console.WriteLine($"  [{state}] {ContextSectionNames.Format(section),-8} — {ContextSectionNames.Describe(section)}");
+        }
+
+        string? instruction = _contextService.GetSystemInstruction(_selectedModel)?.Parts.FirstOrDefault()?.Text;
+        ConsoleSafe.WriteLineColored(
+            instruction is null
+                ? "\nNothing about your environment is sent."
+                : "\nThis is the text sent with your next prompt; the time is read again when it is sent:\n",
+            ConsoleColor.Cyan);
+
+        if (instruction is not null)
+        {
+            Console.WriteLine(instruction);
+        }
+
+        ConsoleSafe.WriteLineColored("Change it with: context enable <section> · context disable <section>", ConsoleColor.DarkGray);
     }
 
     private async Task ProcessStreamingAsync(string prompt)
@@ -569,7 +633,7 @@ public sealed class AppRunner : IDisposable
     {
         Console.WriteLine();
         ConsoleSafe.WriteLineColored(
-            $"Enter a prompt or command (exit · reset · model · stats · log · stream[{(_streamingEnabled ? "ON" : "OFF")}] · help):",
+            $"Enter a prompt or command (exit · reset · model · context · stats · log · stream[{(_streamingEnabled ? "ON" : "OFF")}] · help):",
             ConsoleColor.DarkGray);
 
         if (_chatHistory.Count > 0)
@@ -586,6 +650,8 @@ public sealed class AppRunner : IDisposable
         Console.WriteLine("  exit / quit  — end the session (a summary is printed)");
         Console.WriteLine("  reset        — clear the conversation context");
         Console.WriteLine("  model        — choose a different model");
+        Console.WriteLine("  context      — show what is sent about your environment");
+        Console.WriteLine("                 (context enable|disable <section> changes it)");
         Console.WriteLine("  stats        — show session statistics so far");
         Console.WriteLine("  log          — open the folder containing the conversation log");
         Console.WriteLine("  stream       — toggle streaming vs. standard responses");
@@ -610,8 +676,9 @@ public sealed class AppRunner : IDisposable
 
             using Process? process = Process.Start(startInfo);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _logger.LogDebug(ex, "Could not open the log folder");
         }
     }
 

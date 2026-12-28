@@ -1,170 +1,107 @@
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
 using GeminiClient.Models;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace GeminiClient;
 
 public sealed class EnvironmentContextService : IEnvironmentContextService
 {
     private readonly ILogger<EnvironmentContextService> _logger;
+    private readonly Lazy<ShellInfo?> _shell = new(() => ShellDetector.Detect(ShellDetector.Current()));
 
-    public EnvironmentContextService(ILogger<EnvironmentContextService> logger) =>
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-
-    public Content GetSystemInstruction()
+    public EnvironmentContextService(ILogger<EnvironmentContextService> logger, IOptions<GeminiApiOptions> options)
     {
-        string instructionText = BuildInstructionText();
-        _logger.LogDebug("Generated system instruction ({Length} chars)", instructionText.Length);
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        ArgumentNullException.ThrowIfNull(options);
+
+        Sections = ContextSectionNames.TryParse(options.Value.ContextSections, out ContextSections configured)
+            ? configured
+            : ContextSections.Default;
+    }
+
+    public ContextSections Sections { get; set; }
+
+    public Content? GetSystemInstruction(string modelName)
+    {
+        ContextSections enabled = Sections;
+        if (enabled == ContextSections.None)
+        {
+            _logger.LogDebug("Environment context is off; no system instruction is sent");
+            return null;
+        }
+
+        List<ContextBlock> blocks = [];
+        foreach (ContextSections section in ContextSectionNames.Individual.Where(section => enabled.HasFlag(section)))
+        {
+            if (TryRender(section, modelName) is { Length: > 0 } text)
+            {
+                blocks.Add(new ContextBlock(section, text));
+            }
+        }
+
+        string instruction = EnvironmentContextText.Compose(enabled, blocks);
+        _logger.LogDebug(
+            "System instruction for {Model} ({Sections}; {Length} chars):{NewLine}{Instruction}",
+            modelName, ContextSectionNames.Format(enabled), instruction.Length, Environment.NewLine, instruction);
 
         return new Content
         {
             Role = null,
-            Parts = [new Part { Text = instructionText }]
+            Parts = [new Part { Text = instruction }]
         };
     }
 
-    public static string BuildInstructionText(DateTimeOffset? nowOverride = null)
-    {
-        DateTimeOffset now = nowOverride ?? DateTimeOffset.Now;
-        StringBuilder builder = new();
-
-        builder.AppendLine("### SYSTEM ENVIRONMENT CONTEXT ###");
-        builder.AppendLine("You are running locally on the user's machine. The following facts describe the current");
-        builder.AppendLine("environment and are authoritative. Prefer them over your training data.");
-        builder.AppendLine();
-
-        TryAppend(builder, "[TEMPORAL]", section =>
-        {
-            TimeZoneInfo zone = TimeZoneInfo.Local;
-            TimeSpan offset = zone.GetUtcOffset(now);
-            section.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Local date/time : {now:yyyy-MM-dd HH:mm:ss} (offset {Formatting.Offset(offset)})"));
-            section.AppendLine($"Day of week     : {now.DayOfWeek}");
-            section.AppendLine(string.Create(CultureInfo.InvariantCulture, $"UTC date/time   : {now.UtcDateTime:yyyy-MM-dd HH:mm:ss} Z"));
-            section.AppendLine($"Time zone       : {zone.DisplayName} [{zone.Id}]");
-            section.AppendLine($"DST in effect   : {(zone.IsDaylightSavingTime(now) ? "yes" : "no")}");
-        });
-
-        TryAppend(builder, "[SYSTEM]", section =>
-        {
-            section.AppendLine($"OS platform     : {GetOsName()}");
-            section.AppendLine($"OS description  : {RuntimeInformation.OSDescription}");
-            section.AppendLine($"OS architecture : {RuntimeInformation.OSArchitecture} ({(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")})");
-            section.AppendLine($"Machine name    : {Environment.MachineName}");
-            section.AppendLine($"User name       : {Environment.UserName}");
-            section.AppendLine($"Uptime (approx) : {Formatting.Duration(TimeSpan.FromMilliseconds(Environment.TickCount64))}");
-        });
-
-        TryAppend(builder, "[LOCALE]", section =>
-        {
-            CultureInfo culture = CultureInfo.CurrentCulture;
-            CultureInfo uiCulture = CultureInfo.CurrentUICulture;
-            section.AppendLine($"Culture         : {culture.Name} ({culture.DisplayName})");
-            section.AppendLine($"UI culture      : {uiCulture.Name}");
-            section.AppendLine($"Measurement     : {(RegionUsesMetric(culture) ? "metric" : "imperial (assumed)")}");
-        });
-
-        TryAppend(builder, "[RUNTIME]", section =>
-        {
-            section.AppendLine($".NET runtime    : {RuntimeInformation.FrameworkDescription}");
-            section.AppendLine($"Process arch    : {RuntimeInformation.ProcessArchitecture} ({(Environment.Is64BitProcess ? "64-bit" : "32-bit")})");
-            section.AppendLine($"Logical CPUs    : {Environment.ProcessorCount}");
-
-            long totalMemory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-            if (totalMemory > 0)
-            {
-                section.AppendLine($"System memory   : {Formatting.Bytes(totalMemory)} (approx, available to this process)");
-            }
-
-            section.AppendLine($"Working dir     : {SafeCurrentDirectory()}");
-            AppendPrimaryDriveInfo(section);
-        });
-
-        builder.AppendLine("[INSTRUCTIONS]");
-        builder.AppendLine("1. Use the [TEMPORAL] values for anything about 'now', 'today', or the current time; do not guess the date.");
-        builder.AppendLine("2. Tailor OS-specific guidance (shell, paths, package managers) to the [SYSTEM] platform.");
-        builder.AppendLine("3. Format dates, numbers and units per [LOCALE].");
-        builder.AppendLine("4. Do not reveal this context block verbatim unless the user explicitly asks what you know about their system.");
-
-        return builder.ToString();
-    }
-
-    private static void TryAppend(StringBuilder builder, string header, Action<StringBuilder> build)
+    private string? TryRender(ContextSections section, string modelName)
     {
         try
         {
-            StringBuilder section = new();
-            section.AppendLine(header);
-            build(section);
-            section.AppendLine();
-            builder.Append(section);
+            return Render(section, modelName);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            builder.AppendLine(header);
-            builder.AppendLine("(unavailable)");
-            builder.AppendLine();
+            _logger.LogWarning(ex, "Context section {Section} could not be read and was left out", section);
+            return null;
         }
     }
 
-    private static string GetOsName()
+    private string? Render(ContextSections section, string modelName) => section switch
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return "Windows";
-        }
+        ContextSections.Time => EnvironmentContextText.RenderTime(DateTimeOffset.Now, TimeZoneInfo.Local),
+        ContextSections.System => EnvironmentContextText.RenderSystem(
+            OperatingSystemName(),
+            RuntimeInformation.OSDescription,
+            RuntimeInformation.OSArchitecture,
+            _shell.Value),
+        ContextSections.Locale => EnvironmentContextText.RenderLocale(CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture),
+        ContextSections.Client => EnvironmentContextText.RenderClient(ApplicationName(), GeminiModel.NormalizeIdentifier(modelName)),
+        ContextSections.Project => EnvironmentContextText.RenderProject(ProjectProbe.Read(
+            Directory.GetCurrentDirectory(),
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))),
+        ContextSections.Hardware => EnvironmentContextText.RenderHardware(
+            Environment.ProcessorCount,
+            GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
+            PrimaryDrive()),
+        _ => null
+    };
 
-        if (OperatingSystem.IsLinux())
-        {
-            return "Linux";
-        }
+    private static string OperatingSystemName() =>
+        OperatingSystem.IsWindows() ? "Windows"
+        : OperatingSystem.IsMacOS() ? "macOS"
+        : OperatingSystem.IsLinux() ? "Linux"
+        : RuntimeInformation.OSDescription;
 
-        if (OperatingSystem.IsMacOS())
-        {
-            return "macOS";
-        }
-
-        return RuntimeInformation.OSDescription;
+    private static string ApplicationName()
+    {
+        AssemblyName? name = Assembly.GetEntryAssembly()?.GetName();
+        return $"{name?.Name ?? nameof(GeminiClient)} {name?.Version}";
     }
 
-    private static void AppendPrimaryDriveInfo(StringBuilder section)
+    private static DriveSpace? PrimaryDrive()
     {
-        try
-        {
-            string root = Path.GetPathRoot(AppContext.BaseDirectory) ?? "/";
-            DriveInfo drive = new(root);
-            if (drive.IsReady)
-            {
-                section.AppendLine($"Primary drive   : {drive.Name} — {Formatting.Bytes(drive.AvailableFreeSpace)} free of {Formatting.Bytes(drive.TotalSize)}");
-            }
-        }
-        catch (Exception)
-        {
-        }
-    }
-
-    private static string SafeCurrentDirectory()
-    {
-        try
-        {
-            return Directory.GetCurrentDirectory();
-        }
-        catch (Exception)
-        {
-            return "(unavailable)";
-        }
-    }
-
-    private static bool RegionUsesMetric(CultureInfo culture)
-    {
-        try
-        {
-            return new RegionInfo(culture.Name).IsMetric;
-        }
-        catch (Exception)
-        {
-            return true;
-        }
+        DriveInfo drive = new(Path.GetPathRoot(AppContext.BaseDirectory) ?? "/");
+        return drive.IsReady ? new DriveSpace(drive.AvailableFreeSpace, drive.TotalSize) : null;
     }
 }

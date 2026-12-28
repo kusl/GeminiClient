@@ -20,9 +20,11 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather 
 | [0006](0006-logging-to-file-console-reserved-for-ui.md) | Logging to a file; console reserved for the UI | Accepted |
 | [0007](0007-typed-api-errors-and-user-messaging.md) | Typed API errors and user-facing messaging | Accepted |
 | [0008](0008-transient-retry-timeouts-and-cancellation.md) | Transient retry, timeouts, and cancellation | Accepted |
-| [0009](0009-environment-context-grounding.md) | Environment-context grounding of the model | Accepted |
+| [0009](0009-environment-context-grounding.md) | Environment-context grounding of the model | Superseded by ADR-0015 |
 | [0010](0010-model-ranking-and-session-telemetry.md) | Model ranking and session telemetry | Accepted |
 | [0011](0011-cross-platform-data-locations-no-root.md) | Cross-platform data locations, no root required | Accepted |
 | [0012](0012-solution-in-slnx-format.md) | Solution in the XML (`.slnx`) format | Accepted |
 | [0013](0013-xunit-v3-on-microsoft-testing-platform.md) | xUnit v3 on the Microsoft Testing Platform | Accepted |
 | [0014](0014-pure-seams-for-testability.md) | Pure seams for the logic worth testing | Accepted |
+| [0015](0015-selectable-environment-context.md) | Selectable, inspectable environment context | Accepted |
+| [0016](0016-ci-signals-that-mean-something.md) | CI signals that mean something | Accepted |

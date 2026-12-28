@@ -46,10 +46,17 @@ internal sealed class FixedEnvironmentContext : IEnvironmentContextService
 
     public int CallCount { get; private set; }
 
-    public Content GetSystemInstruction()
+    public string? LastModel { get; private set; }
+
+    public ContextSections Sections { get; set; } = ContextSections.Default;
+
+    public Content? GetSystemInstruction(string modelName)
     {
         CallCount++;
-        return new Content { Role = null, Parts = [new Part { Text = InstructionText }] };
+        LastModel = modelName;
+        return Sections == ContextSections.None
+            ? null
+            : new Content { Role = null, Parts = [new Part { Text = InstructionText }] };
     }
 }
 
