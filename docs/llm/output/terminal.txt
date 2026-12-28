@@ -1,40 +1,40 @@
-kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
+kushal@fedora:~/Videos/dashcam-timelapses$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated;
 
-real	0m5.618s
-user	0m10.799s
-sys	0m0.740s
+real	0m8.126s
+user	0m12.336s
+sys	0m0.901s
 
-real	0m2.888s
-user	0m1.333s
-sys	0m1.795s
-Restore complete (0.1s)
-  GeminiClient net11.0 succeeded (0.2s) → GeminiClient/bin/Debug/net11.0/GeminiClient.dll
-  GeminiMockApi net11.0 succeeded (0.2s) → GeminiMockApi/bin/Debug/net11.0/GeminiMockApi.dll
-  GeminiClientConsole net11.0 succeeded (0.1s) → GeminiClientConsole/bin/Debug/net11.0/GeminiClientConsole.dll
-  GeminiClient.Tests net11.0 succeeded (0.2s) → GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll
+real	0m3.305s
+user	0m1.465s
+sys	0m2.108s
+Restore complete (0.2s)
+  GeminiClient net11.0 succeeded (2.1s) → GeminiClient/bin/Debug/net11.0/GeminiClient.dll
+  GeminiMockApi net11.0 succeeded (2.3s) → GeminiMockApi/bin/Debug/net11.0/GeminiMockApi.dll
+  GeminiClientConsole net11.0 succeeded (0.6s) → GeminiClientConsole/bin/Debug/net11.0/GeminiClientConsole.dll
+  GeminiClient.Tests net11.0 succeeded (0.8s) → GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll
 
-Build succeeded in 0.6s
+Build succeeded in 3.8s
 
-real	0m0.705s
-user	0m0.125s
-sys	0m0.037s
+real	0m3.961s
+user	0m0.475s
+sys	0m0.062s
 Running tests from GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64)
-Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/c9aaff053eb245428d4b6c683dbf675f/not-a-directory' already exists.
-GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64) passed [✓312/x0/↓0] (1s 676ms)
+Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/9ad0672c7eeb40b082cba915e621496e/not-a-directory' already exists.
+GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64) passed [✓312/x0/↓0] (1s 833ms)
 
 Test run summary: Passed!
   total: 312
   failed: 0
   succeeded: 312
   skipped: 0
-  duration: 1s 845ms
+  duration: 2s 075ms
 
-real	0m2.614s
-user	0m2.489s
-sys	0m0.268s
+real	0m3.344s
+user	0m3.094s
+sys	0m0.339s
 Restore complete (0.1s)
 
-Build succeeded in 0.1s
+Build succeeded in 0.2s
 Project 'GeminiClient.Tests' has the following package references
    [net11.0]: 
    Top-level Package                               Requested   Resolved
@@ -48,7 +48,7 @@ Project 'GeminiClient' has the following package references
    > Microsoft.Extensions.Caching.Memory                11.0.1       11.0.1  
    > Microsoft.Extensions.Http                          11.0.1       11.0.1  
    > Microsoft.Extensions.Logging.Configuration         11.0.1       11.0.1  
-   > Microsoft.NET.ILLink.Tasks                   (A)   [11.0.0, )   11.0.0  
+   > Microsoft.NET.ILLink.Tasks                   (A)   [11.0.1, )   11.0.1  
 
 Project 'GeminiClientConsole' has the following package references
    [net11.0]: 
@@ -64,12 +64,12 @@ Project 'GeminiMockApi' has the following package references
 
 (A) : Auto-referenced package.
 
-real	0m1.050s
-user	0m0.822s
-sys	0m0.252s
+real	0m1.542s
+user	0m1.134s
+sys	0m0.335s
 Restore complete (0.1s)
 
-Build succeeded in 0.1s
+Build succeeded in 0.2s
 
 The following sources were used:
    https://api.nuget.org/v3/index.json
@@ -79,14 +79,10 @@ The given project `GeminiClient` has no updates given the current sources.
 The given project `GeminiClientConsole` has no updates given the current sources.
 The given project `GeminiMockApi` has no updates given the current sources.
 
-real	0m1.335s
-user	0m1.125s
-sys	0m0.247s
+real	0m3.312s
+user	0m2.396s
+sys	0m0.383s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
-
-
-
-
 
 
 
