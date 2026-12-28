@@ -1,3 +1,193 @@
 cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated; time dotnet --info; time dnf info dotnet-sdk-11.0.x86_64; time dnf search dotnet-sdk;
 
+kushal@fedora:~/Videos/dashcam-timelapses$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated; time dotnet --info; time dnf info dotnet-sdk-11.0.x86_64; time dnf search dotnet-sdk;
+
+real	0m6.450s
+user	0m11.515s
+sys	0m0.722s
+
+real	0m3.361s
+user	0m1.561s
+sys	0m2.056s
+Restore complete (0.2s)
+  GeminiClient net11.0 succeeded (1.7s) → GeminiClient/bin/Debug/net11.0/GeminiClient.dll
+  GeminiMockApi net11.0 succeeded (1.8s) → GeminiMockApi/bin/Debug/net11.0/GeminiMockApi.dll
+  GeminiClientConsole net11.0 succeeded (0.5s) → GeminiClientConsole/bin/Debug/net11.0/GeminiClientConsole.dll
+  GeminiClient.Tests net11.0 succeeded (0.8s) → GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll
+
+Build succeeded in 3.3s
+
+real	0m3.402s
+user	0m0.427s
+sys	0m0.044s
+Running tests from GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64)
+Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/6e4c76460e1940eb8478abcc136afe54/not-a-directory' already exists.
+GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64) passed [✓417/x0/↓0] (1s 957ms)
+
+Test run summary: Passed!
+  total: 417
+  failed: 0
+  succeeded: 417
+  skipped: 0
+  duration: 2s 185ms
+
+real	0m3.365s
+user	0m3.020s
+sys	0m0.419s
+Restore complete (0.1s)
+
+Build succeeded in 0.1s
+Project 'GeminiClient.Tests' has the following package references
+   [net11.0]: 
+   Top-level Package                               Requested   Resolved
+   > Microsoft.Extensions.Configuration            11.0.1      11.0.1  
+   > Microsoft.Extensions.DependencyInjection      11.0.1      11.0.1  
+   > xunit.v3                                      4.0.4       4.0.4   
+
+Project 'GeminiClient' has the following package references
+   [net11.0]: 
+   Top-level Package                                    Requested    Resolved
+   > Microsoft.Extensions.Caching.Memory                11.0.1       11.0.1  
+   > Microsoft.Extensions.Http                          11.0.1       11.0.1  
+   > Microsoft.Extensions.Logging.Configuration         11.0.1       11.0.1  
+   > Microsoft.NET.ILLink.Tasks                   (A)   [11.0.1, )   11.0.1  
+
+Project 'GeminiClientConsole' has the following package references
+   [net11.0]: 
+   Top-level Package                                     Requested   Resolved
+   > Microsoft.Extensions.Configuration                  11.0.1      11.0.1  
+   > Microsoft.Extensions.Configuration.UserSecrets      11.0.1      11.0.1  
+   > Microsoft.Extensions.Hosting                        11.0.1      11.0.1  
+
+Project 'GeminiMockApi' has the following package references
+   [net11.0]: 
+   Top-level Package                   Requested   Resolved
+   > Microsoft.AspNetCore.OpenApi      11.0.1      11.0.1  
+
+(A) : Auto-referenced package.
+
+real	0m1.299s
+user	0m0.935s
+sys	0m0.320s
+Restore complete (0.1s)
+
+Build succeeded in 0.1s
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+
+The given project `GeminiClient.Tests` has no updates given the current sources.
+The given project `GeminiClient` has no updates given the current sources.
+The given project `GeminiClientConsole` has no updates given the current sources.
+The given project `GeminiMockApi` has no updates given the current sources.
+
+real	0m2.959s
+user	0m1.846s
+sys	0m0.390s
+.NET SDK:
+ Version:           11.0.101
+ Commit:            d203efbcc9
+ Workload version:  11.0.101.2
+ MSBuild version:   18.12.4-1.26569.104+d203efbcc
+
+Runtime Environment:
+ OS Name:     fedora
+ OS Version:  45
+ OS Platform: Linux
+ RID:         fedora.45-x64
+ Base Path:   /usr/lib64/dotnet/sdk/11.0.101
+
+.NET workloads installed:
+ [android]
+   Installation Source: SDK 11.0.100
+   Manifest Version:    37.2.65/11.0.100
+   Manifest Path:       /home/kushal/.dotnet/sdk-manifests/11.0.100/microsoft.net.sdk.android/37.2.65/WorkloadManifest.json
+   Install Type:        FileBased
+
+Configured to use workload sets when installing new manifests.
+
+Host:
+  Version:      11.0.1
+  Architecture: x64
+  Commit:       d203efbcc9
+
+.NET SDKs installed:
+  10.0.116 [/usr/lib64/dotnet/sdk]
+  11.0.101 [/usr/lib64/dotnet/sdk]
+
+.NET runtimes installed:
+  Microsoft.AspNetCore.App 10.0.16 [/usr/lib64/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 11.0.1 [/usr/lib64/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.NETCore.App 10.0.16 [/usr/lib64/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 11.0.1 [/usr/lib64/dotnet/shared/Microsoft.NETCore.App]
+
+Other architectures found:
+  None
+
+Environment variables:
+  Not set
+
+global.json file:
+  /home/kushal/src/dotnet/GeminiClient/global.json
+
+Learn more:
+  https://aka.ms/dotnet/info
+
+Download .NET:
+  https://aka.ms/dotnet/download
+
+real	0m0.046s
+user	0m0.013s
+sys	0m0.015s
+Updating and loading repositories:
+ Fedora 45 - x86_64 - Updates                                                                                                                                               100% |  17.5 KiB/s |   5.8 KiB |  00m00s
+ RPM Fusion for Fedora 45 - Nonfree - Updates                                                                                                                               100% |  34.9 KiB/s |   5.2 KiB |  00m00s
+ RPM Fusion for Fedora 45 - Free - Updates                                                                                                                                  100% |  24.8 KiB/s |   3.2 KiB |  00m00s
+ Fedora 45 - x86_64                                                                                                                                                         100% |  73.0 KiB/s |  21.5 KiB |  00m00s
+Repositories loaded.
+Installed packages
+Name            : dotnet-sdk-11.0
+Epoch           : 0
+Version         : 11.0.101
+Release         : 1.fc45
+Architecture    : x86_64
+Installed size  : 262.6 MiB
+Source          : dotnet11.0-11.0.101-1.fc45.src.rpm
+From repository : updates
+Summary         : .NET 11.0 Software Development Kit
+URL             : https://github.com/dotnet/
+License         : 0BSD AND Apache-2.0 AND (Apache-2.0 WITH LLVM-exception) AND APSL-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSD-4-Clause AND BSL-1.0 AND bzip2-1.0.6 AND CC0-1.0 AND CC-BY-3.0 AND CC-BY-4.0 AND C
+                : C-PDDC AND CNRI-Python AND EPL-1.0 AND GPL-2.0-only AND (GPL-2.0-only WITH GCC-exception-2.0) AND GPL-2.0-or-later AND GPL-3.0-only AND ICU AND ISC AND LGPL-2.1-only AND LGPL-2.1-or-later AND Li
+                : censeRef-Fedora-Public-Domain AND LicenseRef-ISO-8879 AND MIT AND MIT-Wu AND MS-PL AND MS-RL AND NCSA AND OFL-1.1 AND OpenSSL AND Unicode-DFS-2015 AND Unicode-DFS-2016 AND W3C-19980720 AND X11 A
+                : ND Zlib
+Description     : The .NET SDK is a collection of command line applications to
+                : create, build, publish and run .NET applications.
+                : 
+                : .NET is a fast, lightweight and modular platform for creating
+                : cross platform applications that work on Linux, Mac and Windows.
+                : 
+                : It particularly focuses on creating console applications, web
+                : applications and micro-services.
+Vendor          : Fedora Project
+
+real	0m1.078s
+user	0m0.606s
+sys	0m0.426s
+Updating and loading repositories:
+Last metadata expiration check: 0:00:01 ago on 2026-12-28 13:11:03.
+Repositories loaded.
+Matched fields: name
+ dotnet-sdk-10.0.x86_64	.NET 10.0 Software Development Kit
+ dotnet-sdk-10.0-source-built-artifacts.x86_64	Internal package for building .NET 10.0 Software Development Kit
+ dotnet-sdk-11.0.x86_64	.NET 11.0 Software Development Kit
+ dotnet-sdk-11.0-source-built-artifacts.x86_64	Internal package for building .NET 11.0 Software Development Kit
+ dotnet-sdk-aot-10.0.x86_64	Ahead-of-Time (AOT) support for the .NET 10.0 Software Development Kit
+ dotnet-sdk-aot-11.0.x86_64	Ahead-of-Time (AOT) support for the .NET 11.0 Software Development Kit
+ dotnet-sdk-dbg-10.0.x86_64	Managed debug symbols for the .NET 10.0 Software Development Kit
+ dotnet-sdk-dbg-11.0.x86_64	Managed debug symbols for the .NET 11.0 Software Development Kit
+
+real	0m0.666s
+user	0m0.510s
+sys	0m0.210s
+kushal@fedora:~/src/dotnet/GeminiClient$ 
 
