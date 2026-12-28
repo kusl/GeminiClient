@@ -1,39 +1,39 @@
 cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated; time dotnet --info; time dnf info dotnet-sdk-11.0.x86_64; time dnf search dotnet-sdk;
 
-kushal@fedora:~/src/dotnet/GeminiClient$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated; time dotnet --info; time dnf info dotnet-sdk-11.0.x86_64; time dnf search dotnet-sdk;
+kushal@fedora:~/src/dotnet/MyImapDownloader$ cd ~/src/dotnet/GeminiClient/; time dotnet format; time bash export.sh > docs/llm/output/zzz.txt; time dotnet build; time dotnet test; time dotnet list package; time dotnet list package --outdated; time dotnet --info; time dnf info dotnet-sdk-11.0.x86_64; time dnf search dotnet-sdk;
 
-real	0m5.533s
-user	0m11.538s
-sys	0m0.701s
+real	0m5.297s
+user	0m11.364s
+sys	0m0.710s
 
-real	0m3.356s
-user	0m1.595s
-sys	0m2.022s
+real	0m3.393s
+user	0m1.599s
+sys	0m2.074s
 Restore complete (0.1s)
-  GeminiClient net11.0 succeeded (0.8s) → GeminiClient/bin/Debug/net11.0/GeminiClient.dll
-  GeminiMockApi net11.0 succeeded (0.8s) → GeminiMockApi/bin/Debug/net11.0/GeminiMockApi.dll
+  GeminiClient net11.0 succeeded (1.5s) → GeminiClient/bin/Debug/net11.0/GeminiClient.dll
+  GeminiMockApi net11.0 succeeded (1.6s) → GeminiMockApi/bin/Debug/net11.0/GeminiMockApi.dll
   GeminiClientConsole net11.0 succeeded (0.2s) → GeminiClientConsole/bin/Debug/net11.0/GeminiClientConsole.dll
-  GeminiClient.Tests net11.0 succeeded (0.6s) → GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll
+  GeminiClient.Tests net11.0 succeeded (0.4s) → GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll
 
-Build succeeded in 1.7s
+Build succeeded in 2.2s
 
-real	0m1.837s
-user	0m0.263s
-sys	0m0.038s
+real	0m2.310s
+user	0m0.297s
+sys	0m0.046s
 Running tests from GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64)
-Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/902ad248fe6b4e078e9426debb0098ee/not-a-directory' already exists.
-GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64) passed [✓417/x0/↓0] (1s 737ms)
+Warning: could not initialise diagnostics log: The file '/tmp/geminiclient-tests/fce7650a4f754788a5fa04746bfed360/not-a-directory' already exists.
+GeminiClient.Tests/bin/Debug/net11.0/GeminiClient.Tests.dll (net11.0|x64) passed [✓417/x0/↓0] (1s 726ms)
 
 Test run summary: Passed!
   total: 417
   failed: 0
   succeeded: 417
   skipped: 0
-  duration: 1s 923ms
+  duration: 1s 906ms
 
-real	0m2.657s
-user	0m2.568s
-sys	0m0.314s
+real	0m2.641s
+user	0m2.518s
+sys	0m0.313s
 Restore complete (0.1s)
 
 Build succeeded in 0.1s
@@ -66,9 +66,9 @@ Project 'GeminiMockApi' has the following package references
 
 (A) : Auto-referenced package.
 
-real	0m1.138s
-user	0m0.857s
-sys	0m0.250s
+real	0m1.079s
+user	0m0.827s
+sys	0m0.240s
 Restore complete (0.1s)
 
 Build succeeded in 0.1s
@@ -81,9 +81,9 @@ The given project `GeminiClient` has no updates given the current sources.
 The given project `GeminiClientConsole` has no updates given the current sources.
 The given project `GeminiMockApi` has no updates given the current sources.
 
-real	0m1.459s
-user	0m1.150s
-sys	0m0.274s
+real	0m2.673s
+user	0m1.614s
+sys	0m0.300s
 .NET SDK:
  Version:           11.0.101
  Commit:            d203efbcc9
@@ -136,11 +136,11 @@ Learn more:
 Download .NET:
   https://aka.ms/dotnet/download
 
-real	0m0.023s
-user	0m0.013s
-sys	0m0.010s
+real	0m0.019s
+user	0m0.011s
+sys	0m0.009s
 Updating and loading repositories:
-Last metadata expiration check: 0:01:56 ago on 2026-12-28 13:11:03.
+Last metadata expiration check: 0:34:27 ago on 2026-12-28 13:11:03.
 Repositories loaded.
 Installed packages
 Name            : dotnet-sdk-11.0
@@ -167,11 +167,11 @@ Description     : The .NET SDK is a collection of command line applications to
                 : applications and micro-services.
 Vendor          : Fedora Project
 
-real	0m0.747s
-user	0m0.521s
-sys	0m0.234s
+real	0m0.678s
+user	0m0.483s
+sys	0m0.205s
 Updating and loading repositories:
-Last metadata expiration check: 0:01:56 ago on 2026-12-28 13:11:03.
+Last metadata expiration check: 0:34:27 ago on 2026-12-28 13:11:03.
 Repositories loaded.
 Matched fields: name
  dotnet-sdk-10.0.x86_64	.NET 10.0 Software Development Kit
@@ -183,7 +183,7 @@ Matched fields: name
  dotnet-sdk-dbg-10.0.x86_64	Managed debug symbols for the .NET 10.0 Software Development Kit
  dotnet-sdk-dbg-11.0.x86_64	Managed debug symbols for the .NET 11.0 Software Development Kit
 
-real	0m0.619s
-user	0m0.495s
-sys	0m0.181s
+real	0m0.601s
+user	0m0.469s
+sys	0m0.187s
 kushal@fedora:~/src/dotnet/GeminiClient$ 
