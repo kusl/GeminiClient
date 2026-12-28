@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text;
 using GeminiClient;
 using GeminiClient.Models;
+using GeminiClientConsole;
 
 namespace GeminiClient.Tests;
 
@@ -93,6 +96,132 @@ internal sealed class StubModelService : IModelService
         ModelSelectionCriteria? criteria = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(GeminiModelRanking.Recommend(Models, criteria));
+}
+
+internal sealed class StubGeminiApiClient : IGeminiApiClient
+{
+    public List<string> Prompts { get; } = [];
+
+    public Func<string, CancellationToken, Task> BeforeAnswer { get; set; } = (_, _) => Task.CompletedTask;
+
+    public Task<string?> GenerateContentAsync(string modelName, string prompt, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public IAsyncEnumerable<string> StreamGenerateContentAsync(string modelName, string prompt, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public async Task<string?> GenerateContentAsync(string modelName, List<Content> history, CancellationToken cancellationToken = default)
+    {
+        await RecordAsync(history, cancellationToken);
+        return "answer";
+    }
+
+    public async IAsyncEnumerable<string> StreamGenerateContentAsync(
+        string modelName,
+        List<Content> history,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await RecordAsync(history, cancellationToken);
+        yield return "answer";
+    }
+
+    private Task RecordAsync(List<Content> history, CancellationToken cancellationToken)
+    {
+        string prompt = history[^1].Parts[0].Text!;
+        Prompts.Add(prompt);
+        return BeforeAnswer(prompt, cancellationToken);
+    }
+}
+
+internal sealed class ScriptedConsoleInput : IConsoleInput
+{
+    private readonly BlockingCollection<string> _later = [];
+    private readonly ConcurrentQueue<char> _waiting = new();
+    private readonly StringBuilder _echoed = new();
+
+    public bool IsInteractive { get; set; } = true;
+
+    public bool HasWaitingInput => !_waiting.IsEmpty;
+
+    public string Echoed => _echoed.ToString();
+
+    public static ScriptedConsoleInput Script(params string[] bursts)
+    {
+        ScriptedConsoleInput input = new();
+        foreach (string burst in bursts)
+        {
+            input.Enqueue(burst);
+        }
+
+        input.Close();
+        return input;
+    }
+
+    public void Enqueue(string burst) => _later.Add(burst);
+
+    public void Close() => _later.CompleteAdding();
+
+    public void Press(string keys)
+    {
+        foreach (char key in keys)
+        {
+            _waiting.Enqueue(key);
+        }
+    }
+
+    public string? ReadLine()
+    {
+        StringBuilder line = new();
+        while (true)
+        {
+            while (_waiting.TryDequeue(out char key))
+            {
+                if (key == '\n')
+                {
+                    return line.ToString();
+                }
+
+                line.Append(key);
+            }
+
+            if (!_later.TryTake(out string? burst, Timeout.Infinite))
+            {
+                return null;
+            }
+
+            Press(burst);
+        }
+    }
+
+    public ConsoleKeyInfo ReadKey()
+    {
+        if (!_waiting.TryDequeue(out char key))
+        {
+            throw new InvalidOperationException("No key is waiting.");
+        }
+
+        ConsoleKey name = key switch
+        {
+            '\n' => ConsoleKey.Enter,
+            '\b' => ConsoleKey.Backspace,
+            _ => ConsoleKey.None
+        };
+
+        return new ConsoleKeyInfo(key, name, shift: false, alt: false, control: false);
+    }
+
+    public void Echo(string text) => _echoed.Append(text);
+}
+
+internal sealed class QuietConsole : IDisposable
+{
+    public const string Collection = "Console output";
+
+    private readonly TextWriter _original = Console.Out;
+
+    public QuietConsole() => Console.SetOut(TextWriter.Null);
+
+    public void Dispose() => Console.SetOut(_original);
 }
 
 internal sealed class TempDirectory : IDisposable

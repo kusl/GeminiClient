@@ -26,8 +26,9 @@ including failures and how long they took.
   specialised (image/TTS/robotics/…) models are labelled and never chosen as the default.
 - **Clean console, complete logs**: the console is reserved for the UI; all diagnostics go to a
   per-session log file, so nothing interleaves with your prompts and responses.
-- **Safe Ctrl+C**: cancels the current request without killing the app (press again at the prompt to
-  exit); partial output is kept and a summary is always printed.
+- **Paste-safe prompt**: several pasted lines become one prompt, sent only when you press Enter.
+- **Safe Ctrl+C**: cancels the current request without killing the app (press again to exit); partial
+  output is kept and a summary is printed.
 
 ## Getting started
 
@@ -137,8 +138,26 @@ each shell sets on Windows. On macOS the login shell is reported and labelled as
 | `stream` | Toggle streaming vs. standard responses |
 | `help` / `?` | Show the command help |
 
-Anything else you type is sent to the model. Press **Ctrl+C** to cancel a running request; press it
-again at the prompt to exit.
+Anything else you type is sent to the model.
+
+### Pasting several lines
+
+Lines pasted together are held as one prompt and not sent until you answer:
+
+| Answer | Effect |
+| --- | --- |
+| Enter | Send the block as one prompt |
+| more text, typed or pasted | Add it to the block, for example your question about the output above |
+| `cancel` | Drop the block; nothing is sent |
+| `exit` / `quit` | End the session; nothing is sent |
+
+Commands inside a pasted block are treated as text. When input is piped in, each line is still its own
+prompt or command.
+
+### Stopping
+
+Press **Ctrl+C** to cancel a running request; anything typed or pasted meanwhile is discarded. Press it
+again, or press it at the prompt, to exit.
 
 ## Logs and diagnostics
 
@@ -161,7 +180,8 @@ contains any environment sections you enabled. To quieten it, set `Logging:LogLe
 - **`GeminiClientConsole/`** — the interactive CLI: REPL, rendering, commands, and logging.
 - **`GeminiMockApi/`** — a local mock of the Gemini endpoints, including on-demand error scenarios
   (`simulate:429|quota|503|500|400|404|block`) for offline testing.
-- **`GeminiClient.Tests/`** — xUnit tests covering the library and the console's file-facing pieces.
+- **`GeminiClient.Tests/`** — xUnit tests covering the library and the console's input handling, session
+  loop and file-facing pieces.
 - **`Directory.Build.props` / `Directory.Packages.props`** — single source of truth for the version
   and for dependency versions.
 - **`global.json`** — selects the Microsoft Testing Platform runner for `dotnet test`.

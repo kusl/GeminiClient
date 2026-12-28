@@ -14,16 +14,19 @@ public sealed class ConsoleModelSelector
     private readonly IModelService _modelService;
     private readonly GeminiApiOptions _options;
     private readonly ILogger<ConsoleModelSelector> _logger;
+    private readonly PromptReader _promptReader;
     private IReadOnlyList<GeminiModel> _cachedModels = [];
 
     public ConsoleModelSelector(
         IModelService modelService,
         IOptions<GeminiApiOptions> options,
-        ILogger<ConsoleModelSelector> logger)
+        ILogger<ConsoleModelSelector> logger,
+        PromptReader promptReader)
     {
         _modelService = modelService ?? throw new ArgumentNullException(nameof(modelService));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _promptReader = promptReader ?? throw new ArgumentNullException(nameof(promptReader));
     }
 
     public static ModelSelectionCriteria CriteriaFor(string? preference) => new()
@@ -49,7 +52,7 @@ public sealed class ConsoleModelSelector
 
     public async Task<string> SelectModelInteractivelyAsync(CancellationToken cancellationToken = default)
     {
-        await LoadModelsAsync(cancellationToken);
+        await _promptReader.BufferWhileAsync(LoadModelsAsync(cancellationToken));
 
         string defaultName =
             GeminiModelRanking.Recommend(_cachedModels, CriteriaFor(_options.ModelPreference))?.GetModelIdentifier()
@@ -88,7 +91,7 @@ public sealed class ConsoleModelSelector
                 $"Select a model (1-{_cachedModels.Count}) or press Enter for default [{defaultName}]: ",
                 ConsoleColor.Yellow);
 
-            string? input = await ReadLineWithTimeoutAsync(s_selectionTimeout, cancellationToken);
+            string? input = await ReadSelectionAsync(cancellationToken);
 
             if (string.IsNullOrWhiteSpace(input))
             {
@@ -96,7 +99,7 @@ public sealed class ConsoleModelSelector
                 return defaultName;
             }
 
-            if (int.TryParse(input.Trim(), out int selection) && selection >= 1 && selection <= _cachedModels.Count)
+            if (int.TryParse(input, out int selection) && selection >= 1 && selection <= _cachedModels.Count)
             {
                 string selected = _cachedModels[selection - 1].GetModelIdentifier();
                 _logger.LogInformation("Model selected: {Model}", selected);
@@ -156,22 +159,17 @@ public sealed class ConsoleModelSelector
         _cachedModels = GeminiModelRanking.ForInteractiveChat(models);
     }
 
-    private static async Task<string?> ReadLineWithTimeoutAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    private async Task<string?> ReadSelectionAsync(CancellationToken cancellationToken)
     {
-        Task<string?> readTask = Task.Run(Console.ReadLine, CancellationToken.None);
-        Task timeoutTask = Task.Delay(timeout, cancellationToken);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(s_selectionTimeout);
 
-        Task completed = await Task.WhenAny(readTask, timeoutTask).ConfigureAwait(false);
-        if (completed != readTask)
+        PromptInput? input = await _promptReader.ReadAsync(timeout.Token);
+        if (input is null && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                ConsoleSafe.WriteLineColored("\n⏰ Selection timed out — using default model.", ConsoleColor.Yellow);
-            }
-
-            return null;
+            ConsoleSafe.WriteLineColored("\n⏰ Selection timed out — using default model.", ConsoleColor.Yellow);
         }
 
-        return await readTask.ConfigureAwait(false);
+        return input?.Text;
     }
 }

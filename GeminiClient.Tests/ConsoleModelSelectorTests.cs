@@ -7,10 +7,14 @@ using Xunit;
 
 namespace GeminiClient.Tests;
 
+[Collection(QuietConsole.Collection)]
 public sealed class ConsoleModelSelectorTests
 {
-    private static ConsoleModelSelector Create(StubModelService models, GeminiApiOptions options) =>
-        new(models, Options.Create(options), NullLogger<ConsoleModelSelector>.Instance);
+    private static PromptReader Reader(params string[] bursts) =>
+        new(ScriptedConsoleInput.Script(bursts), TimeSpan.Zero);
+
+    private static ConsoleModelSelector Create(StubModelService models, GeminiApiOptions options, params string[] bursts) =>
+        new(models, Options.Create(options), NullLogger<ConsoleModelSelector>.Instance, Reader(bursts));
 
     [Fact]
     public void Constructor_RejectsMissingDependencies()
@@ -19,11 +23,13 @@ public sealed class ConsoleModelSelectorTests
         IOptions<GeminiApiOptions> options = Options.Create(new GeminiApiOptions());
 
         Assert.Throws<ArgumentNullException>(() =>
-            new ConsoleModelSelector(null!, options, NullLogger<ConsoleModelSelector>.Instance));
+            new ConsoleModelSelector(null!, options, NullLogger<ConsoleModelSelector>.Instance, Reader()));
         Assert.Throws<ArgumentNullException>(() =>
-            new ConsoleModelSelector(models, null!, NullLogger<ConsoleModelSelector>.Instance));
+            new ConsoleModelSelector(models, null!, NullLogger<ConsoleModelSelector>.Instance, Reader()));
         Assert.Throws<ArgumentNullException>(() =>
-            new ConsoleModelSelector(models, options, null!));
+            new ConsoleModelSelector(models, options, null!, Reader()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new ConsoleModelSelector(models, options, NullLogger<ConsoleModelSelector>.Instance, null!));
     }
 
     [Theory]
@@ -55,6 +61,17 @@ public sealed class ConsoleModelSelectorTests
 
         Assert.Equal(expected, selected);
         Assert.Equal(0, models.ListCalls);
+    }
+
+    [Fact]
+    public async Task SelectModelInteractivelyAsync_TreatsAPasteAsOneInvalidChoice()
+    {
+        using QuietConsole quiet = new();
+        ConsoleModelSelector selector = Create(new StubModelService(), new GeminiApiOptions(), "1\n2\n3\n", "2\n");
+
+        string selected = await selector.SelectModelInteractivelyAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(GeminiModelRanking.ForInteractiveChat(ConsoleModelSelector.FallbackModels())[1].GetModelIdentifier(), selected);
     }
 
     [Fact]

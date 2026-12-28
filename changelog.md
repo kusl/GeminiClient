@@ -16,7 +16,9 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
 - Opt-in `project` section: working directory, git branch, target framework and project file names,
   read from files without starting `git` or `dotnet`.
 - Releases for `linux-arm64`, `win-arm64`, `osx-arm64` and `osx-x64`.
-- ADR-0015 (selectable environment context) and ADR-0016 (CI signals).
+- Pasted lines are held as one prompt: Enter sends, more text extends it, `cancel` drops it, `exit`
+  leaves without sending.
+- ADR-0015 (selectable environment context), ADR-0016 (CI signals) and ADR-0017 (pasted input).
 
 ### Changed
 - The machine name, user name, uptime and .NET runtime are no longer sent. The working directory and
@@ -30,6 +32,11 @@ run number (e.g. `0.1.0` → `0.1.0.<run>`).
 - The code-quality job uses the SDK's recommended rules and now fails when it finds something.
 
 ### Fixed
+- Pasting several lines sent each one as a separate request.
+- Ctrl+C started the next queued line instead of returning to the prompt, and did nothing at all while
+  a large paste was queued. It now always arrives, and cancelling discards queued input.
+- Pressing Ctrl+C twice during a request ends the session, as the message says.
+- A line typed after the model picker timed out was lost.
 - `EnableDetailedLogging` was documented but had no effect.
 - Log file names and timestamps followed the user's calendar, so a Thai locale produced
   `conversation_2569-…`. They are now culture-invariant.

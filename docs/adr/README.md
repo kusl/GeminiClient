@@ -28,3 +28,4 @@ means adding a new ADR and marking the old one `Superseded by ADR-XXXX`, rather 
 | [0014](0014-pure-seams-for-testability.md) | Pure seams for the logic worth testing | Accepted |
 | [0015](0015-selectable-environment-context.md) | Selectable, inspectable environment context | Accepted |
 | [0016](0016-ci-signals-that-mean-something.md) | CI signals that mean something | Accepted |
+| [0017](0017-pasted-input-is-one-prompt.md) | Pasted input is one prompt, and Ctrl+C always arrives | Accepted |

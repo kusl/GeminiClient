@@ -86,6 +86,8 @@ public static class Program
 
                 services.AddGeminiApiClient(section);
                 services.AddSingleton<ConversationLogger>();
+                services.AddSingleton<IConsoleInput, ConsoleInput>();
+                services.AddSingleton<PromptReader>();
                 services.AddTransient<ConsoleModelSelector>();
                 services.AddTransient<AppRunner>();
             })

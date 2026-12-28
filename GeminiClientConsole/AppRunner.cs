@@ -16,13 +16,13 @@ public sealed class AppRunner : IDisposable
     private readonly ILogger<AppRunner> _logger;
     private readonly ConsoleModelSelector _modelSelector;
     private readonly ConversationLogger _conversationLogger;
+    private readonly PromptReader _promptReader;
 
     private readonly SessionStatistics _stats = new();
     private readonly List<Content> _chatHistory = [];
     private readonly CancellationTokenSource _appCts = new();
 
-    private CancellationTokenSource? _requestCts;
-    private volatile bool _requestInFlight;
+    private volatile CancellationTokenSource? _requestCts;
     private bool _streamingEnabled = true;
     private bool _disposed;
     private string _selectedModel = DefaultModel;
@@ -32,13 +32,15 @@ public sealed class AppRunner : IDisposable
         IEnvironmentContextService contextService,
         ILogger<AppRunner> logger,
         ConsoleModelSelector modelSelector,
-        ConversationLogger conversationLogger)
+        ConversationLogger conversationLogger,
+        PromptReader promptReader)
     {
         _geminiClient = geminiClient ?? throw new ArgumentNullException(nameof(geminiClient));
         _contextService = contextService ?? throw new ArgumentNullException(nameof(contextService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _modelSelector = modelSelector ?? throw new ArgumentNullException(nameof(modelSelector));
         _conversationLogger = conversationLogger ?? throw new ArgumentNullException(nameof(conversationLogger));
+        _promptReader = promptReader ?? throw new ArgumentNullException(nameof(promptReader));
     }
 
     public async Task RunAsync()
@@ -57,22 +59,19 @@ public sealed class AppRunner : IDisposable
 
             while (!_appCts.IsCancellationRequested)
             {
-                PrintPrompt();
-
-                string? input = await ReadInputAsync(_appCts.Token);
-                if (input is null)
+                if (await ReadPromptAsync() is not { } prompt)
                 {
                     break;
                 }
 
-                input = input.Trim();
+                string input = prompt.Text;
                 if (input.Length == 0)
                 {
                     ConsoleSafe.WriteLineColored("⚠ Prompt cannot be empty. Type a message or 'help'.", ConsoleColor.Yellow);
                     continue;
                 }
 
-                (bool handled, bool exit) = await HandleCommandAsync(input);
+                (bool handled, bool exit) = prompt.IsBlock ? (false, false) : await HandleCommandAsync(input);
                 if (handled)
                 {
                     if (exit)
@@ -83,16 +82,7 @@ public sealed class AppRunner : IDisposable
                     continue;
                 }
 
-                _chatHistory.Add(new Content { Role = "user", Parts = [new Part { Text = input }] });
-
-                if (_streamingEnabled)
-                {
-                    await ProcessStreamingAsync(input);
-                }
-                else
-                {
-                    await ProcessStandardAsync(input);
-                }
+                await SendAsync(input);
             }
         }
         finally
@@ -116,21 +106,26 @@ public sealed class AppRunner : IDisposable
         _appCts.Dispose();
     }
 
-    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
+    public bool Interrupt()
     {
-        e.Cancel = true;
+        if (_appCts.IsCancellationRequested)
+        {
+            return false;
+        }
 
-        if (_requestInFlight && _requestCts is not null)
+        if (_requestCts is { IsCancellationRequested: false } requestCts)
         {
             ConsoleSafe.WriteLineColored("\n⏹ Cancelling current request… (press Ctrl+C again to exit)", ConsoleColor.Yellow);
-            TryCancel(_requestCts);
+            TryCancel(requestCts);
+            return true;
         }
-        else
-        {
-            ConsoleSafe.WriteLineColored("\n⏹ Shutting down…", ConsoleColor.Yellow);
-            TryCancel(_appCts);
-        }
+
+        ConsoleSafe.WriteLineColored("\n⏹ Shutting down…", ConsoleColor.Yellow);
+        TryCancel(_appCts);
+        return true;
     }
+
+    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e) => e.Cancel = Interrupt();
 
     private static void TryCancel(CancellationTokenSource source)
     {
@@ -143,11 +138,41 @@ public sealed class AppRunner : IDisposable
         }
     }
 
-    private static async Task<string?> ReadInputAsync(CancellationToken cancellationToken)
+    private async Task<PromptInput?> ReadPromptAsync()
     {
-        Task<string?> readTask = Task.Run(Console.ReadLine, CancellationToken.None);
-        Task completed = await Task.WhenAny(readTask, Task.Delay(Timeout.Infinite, cancellationToken)).ConfigureAwait(false);
-        return completed == readTask ? await readTask.ConfigureAwait(false) : null;
+        PrintPrompt();
+        PromptInput? input = await _promptReader.ReadAsync(_appCts.Token);
+
+        while (input is { IsBlock: true } block)
+        {
+            PrintBlockPrompt(block);
+            if (await _promptReader.ReadAsync(_appCts.Token) is not { } reply)
+            {
+                return null;
+            }
+
+            switch (reply.AsBlockReply())
+            {
+                case BlockReply.Send:
+                    return block;
+
+                case BlockReply.Exit:
+                    return reply;
+
+                case BlockReply.Discard:
+                    _conversationLogger.LogCommand($"cancel ({block.LineCount} lines discarded)");
+                    ConsoleSafe.WriteLineColored($"🗑 Discarded {block.LineCount:N0} lines. Nothing was sent.", ConsoleColor.Yellow);
+                    PrintPrompt();
+                    input = await _promptReader.ReadAsync(_appCts.Token);
+                    break;
+
+                default:
+                    input = block.Append(reply);
+                    break;
+            }
+        }
+
+        return input;
     }
 
     private async Task<(bool Handled, bool Exit)> HandleCommandAsync(string input)
@@ -255,24 +280,59 @@ public sealed class AppRunner : IDisposable
         ConsoleSafe.WriteLineColored("Change it with: context enable <section> · context disable <section>", ConsoleColor.DarkGray);
     }
 
-    private async Task ProcessStreamingAsync(string prompt)
+    private async Task SendAsync(string prompt)
     {
-        _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: true);
+        _chatHistory.Add(new Content { Role = "user", Parts = [new Part { Text = prompt }] });
 
         using CancellationTokenSource requestCts = CancellationTokenSource.CreateLinkedTokenSource(_appCts.Token);
         _requestCts = requestCts;
-        _requestInFlight = true;
+
+        try
+        {
+            await _promptReader.BufferWhileAsync(
+                _streamingEnabled
+                    ? ProcessStreamingAsync(prompt, requestCts.Token)
+                    : ProcessStandardAsync(prompt, requestCts.Token));
+        }
+        finally
+        {
+            _requestCts = null;
+        }
+
+        if (requestCts.IsCancellationRequested)
+        {
+            await DiscardTypedAheadAsync();
+        }
+    }
+
+    private async Task DiscardTypedAheadAsync()
+    {
+        int discarded = await _promptReader.DiscardWaitingAsync(_appCts.Token);
+        if (discarded == 0)
+        {
+            return;
+        }
+
+        _conversationLogger.LogCommand($"(discarded {discarded} characters entered during the cancelled request)");
+        _logger.LogInformation("Discarded {Characters} characters entered during the cancelled request", discarded);
+        ConsoleSafe.WriteLineColored("🗑 Discarded what was typed or pasted during the request.", ConsoleColor.Yellow);
+    }
+
+    private async Task ProcessStreamingAsync(string prompt, CancellationToken cancellationToken)
+    {
+        _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: true);
 
         Stopwatch timer = Stopwatch.StartNew();
         StringBuilder buffer = new();
         TimeSpan? timeToFirstToken = null;
         bool anyChunk = false;
 
-        ConsoleSafe.WriteLineColored("\n╭─── Streaming Response ───╮", ConsoleColor.Cyan);
+        ConsoleSafe.WriteLineColored("\nWaiting for the model… (Ctrl+C cancels)", ConsoleColor.DarkGray);
+        ConsoleSafe.WriteLineColored("╭─── Streaming Response ───╮", ConsoleColor.Cyan);
 
         try
         {
-            await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, requestCts.Token))
+            await foreach (string chunk in _geminiClient.StreamGenerateContentAsync(_selectedModel, _chatHistory, cancellationToken))
             {
                 if (!anyChunk)
                 {
@@ -313,7 +373,7 @@ public sealed class AppRunner : IDisposable
             _stats.Record(record);
             DisplayMetrics("Streaming Performance", record, complete);
         }
-        catch (OperationCanceledException) when (requestCts.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             timer.Stop();
             EndStreamFrame();
@@ -331,28 +391,19 @@ public sealed class AppRunner : IDisposable
             EndStreamFrame();
             HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: true);
         }
-        finally
-        {
-            _requestInFlight = false;
-            _requestCts = null;
-        }
     }
 
-    private async Task ProcessStandardAsync(string prompt)
+    private async Task ProcessStandardAsync(string prompt, CancellationToken cancellationToken)
     {
         _conversationLogger.LogPrompt(prompt, _selectedModel, isStreaming: false);
 
-        using CancellationTokenSource requestCts = CancellationTokenSource.CreateLinkedTokenSource(_appCts.Token);
-        _requestCts = requestCts;
-        _requestInFlight = true;
-
         using CancellationTokenSource spinnerCts = new();
-        Task spinner = Spinner.RunAsync("Generating…", spinnerCts.Token, showElapsed: true);
+        Task spinner = Spinner.RunAsync("Generating… (Ctrl+C cancels)", spinnerCts.Token, showElapsed: true);
         Stopwatch timer = Stopwatch.StartNew();
 
         try
         {
-            string? result = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, requestCts.Token);
+            string? result = await _geminiClient.GenerateContentAsync(_selectedModel, _chatHistory, cancellationToken);
             timer.Stop();
             await Spinner.StopAsync(spinnerCts, spinner);
 
@@ -379,7 +430,7 @@ public sealed class AppRunner : IDisposable
             _stats.Record(record);
             DisplayResponse(result, record);
         }
-        catch (OperationCanceledException) when (requestCts.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             timer.Stop();
             await Spinner.StopAsync(spinnerCts, spinner);
@@ -396,11 +447,6 @@ public sealed class AppRunner : IDisposable
             timer.Stop();
             await Spinner.StopAsync(spinnerCts, spinner);
             HandleUnexpectedFailure(ex, prompt, timer.Elapsed, streaming: false);
-        }
-        finally
-        {
-            _requestInFlight = false;
-            _requestCts = null;
         }
     }
 
@@ -644,6 +690,15 @@ public sealed class AppRunner : IDisposable
         Console.Write("> ");
     }
 
+    private void PrintBlockPrompt(PromptInput block)
+    {
+        _logger.LogInformation("Holding a block of {Lines} lines, {Characters} characters", block.LineCount, block.Text.Length);
+        ConsoleSafe.WriteLineColored(
+            $"\n📋 {block.LineCount:N0} lines, {block.Text.Length:N0} characters. Enter sends them as one prompt · type or paste to add more · cancel · exit",
+            ConsoleColor.Cyan);
+        Console.Write("+ ");
+    }
+
     private static void PrintHelp()
     {
         ConsoleSafe.WriteLineColored("\nAvailable commands:", ConsoleColor.Cyan);
@@ -657,6 +712,7 @@ public sealed class AppRunner : IDisposable
         Console.WriteLine("  stream       — toggle streaming vs. standard responses");
         Console.WriteLine("  help / ?     — show this help");
         Console.WriteLine("Anything else is sent to the model as a prompt.");
+        Console.WriteLine("Pasted lines are held as one prompt: Enter sends, 'cancel' discards.");
         Console.WriteLine("Tip: press Ctrl+C to cancel a running request; again to exit.");
     }
 
